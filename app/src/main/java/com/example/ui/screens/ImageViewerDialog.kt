@@ -87,14 +87,14 @@ fun ImageViewerDialog(
             pdfPages = emptyList()
             pdfPageIndex = 0
             try {
-                val rendered = PdfUtils.renderPdfPages(context, rawUrl, maxPages = 40)
+                val rendered = PdfUtils.renderPdfPages(context, rawUrl, maxPages = 35)
                 if (rendered.isNotEmpty()) {
                     pdfPages = rendered
                 } else {
                     pdfLoadError = true
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                t.printStackTrace()
                 pdfLoadError = true
             } finally {
                 isPdfLoading = false
@@ -237,11 +237,11 @@ fun ImageViewerDialog(
                             IconButton(
                                 onClick = {
                                     try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
                                         context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
+                                    } catch (_: Throwable) {}
                                 }
                             ) {
                                 Icon(
@@ -411,8 +411,8 @@ fun ImageViewerDialog(
                             }
                         }
                     } else {
-                        // Regular Image (Supports HTTP URL, content URI, and base64 ByteArray)
-                        val resolvedModel = remember(rawUrl) { ImageUtils.resolveImageModel(rawUrl) }
+                        // Regular Image (Supports HTTP URL, content URI, and base64 ByteArray decoded off main thread)
+                        val resolvedModel = ImageUtils.rememberCoilImageRequest(rawUrl, maxSizePx = 1600)
 
                         SubcomposeAsyncImage(
                             model = resolvedModel,
@@ -441,11 +441,11 @@ fun ImageViewerDialog(
                                         Button(
                                             onClick = {
                                                 try {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
                                                     context.startActivity(intent)
-                                                } catch (e: Exception) {
-                                                    e.printStackTrace()
-                                                }
+                                                } catch (_: Throwable) {}
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue),
                                             shape = RoundedCornerShape(10.dp)

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -27,8 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -76,12 +80,17 @@ fun ProfileDialog(
         uri?.let {
             scope.launch {
                 isUploadingPic = true
-                val base64 = ImageUtils.uriToBase64(context, it, maxWidth = 380, quality = 65)
-                if (base64 != null) {
-                    currentPic = base64
-                    onUpdateProfile(user.fullName, "", base64)
+                try {
+                    val base64 = ImageUtils.uriToBase64(context, it, maxWidth = 380, quality = 65)
+                    if (base64 != null) {
+                        currentPic = base64
+                        onUpdateProfile(user.fullName, "", base64)
+                    }
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isUploadingPic = false
                 }
-                isUploadingPic = false
             }
         }
     }
@@ -92,21 +101,51 @@ fun ProfileDialog(
         bitmap?.let {
             scope.launch {
                 isUploadingPic = true
-                val base64 = ImageUtils.bitmapToBase64(it, maxWidth = 380, quality = 65)
-                if (base64 != null) {
-                    currentPic = base64
-                    onUpdateProfile(user.fullName, "", base64)
+                try {
+                    val base64 = ImageUtils.bitmapToBase64(it, maxWidth = 380, quality = 65)
+                    if (base64 != null) {
+                        currentPic = base64
+                        onUpdateProfile(user.fullName, "", base64)
+                    }
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isUploadingPic = false
                 }
-                isUploadingPic = false
             }
         }
+    }
+
+    var cameraPermissionState by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cameraPermissionState = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        cameraPermissionState = isGranted
         if (isGranted) {
-            cameraLauncher.launch(null)
+            try {
+                cameraLauncher.launch(null)
+            } catch (_: Throwable) {
+                Toast.makeText(context, "ক্যামেরা খোলা সম্ভব হয়নি", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -154,7 +193,7 @@ fun ProfileDialog(
                     ) {
                         if (currentPic.isNotBlank()) {
                             AsyncImage(
-                                model = ImageUtils.resolveImageModel(currentPic),
+                                model = ImageUtils.rememberCoilImageRequest(currentPic, maxSizePx = 400),
                                 contentDescription = user.fullName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -270,14 +309,6 @@ fun ProfileDialog(
                             Text("পাসওয়ার্ড পরিবর্তন (Change Password)")
                         }
 
-                        // Camera & System Permissions Status Card
-                        val isCameraGranted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.CAMERA
-                        ) == PackageManager.PERMISSION_GRANTED
-
-                        var cameraPermissionState by remember { mutableStateOf(isCameraGranted) }
-
                         val directCameraPermissionLauncher = rememberLauncherForActivityResult(
                             contract = ActivityResultContracts.RequestPermission()
                         ) { isGranted ->
@@ -349,7 +380,11 @@ fun ProfileDialog(
                                     ) {
                                         Button(
                                             onClick = {
-                                                directCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                try {
+                                                    directCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                } catch (_: Throwable) {
+                                                    Toast.makeText(context, "পারমিশন অনুরোধ করা যায়নি", Toast.LENGTH_SHORT).show()
+                                                }
                                             },
                                             shape = RoundedCornerShape(8.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue),
@@ -362,11 +397,17 @@ fun ProfileDialog(
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                val intent = android.content.Intent(
-                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                    android.net.Uri.fromParts("package", context.packageName, null)
-                                                )
-                                                context.startActivity(intent)
+                                                try {
+                                                    val intent = android.content.Intent(
+                                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        android.net.Uri.fromParts("package", context.packageName, null)
+                                                    ).apply {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                    context.startActivity(intent)
+                                                } catch (_: Throwable) {
+                                                    Toast.makeText(context, "অ্যাপ সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                                                }
                                             },
                                             shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier.weight(1f),
@@ -593,7 +634,11 @@ fun ProfileDialog(
                     Button(
                         onClick = {
                             showPhotoSourceDialog = false
-                            photoPickerLauncher.launch("image/*")
+                            try {
+                                photoPickerLauncher.launch("image/*")
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "গ্যালারি খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue),
@@ -608,7 +653,11 @@ fun ProfileDialog(
                     OutlinedButton(
                         onClick = {
                             showPhotoSourceDialog = false
-                            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            try {
+                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "ক্যামেরা চালু করা যায়নি", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)

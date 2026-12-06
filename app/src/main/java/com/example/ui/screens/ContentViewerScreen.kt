@@ -95,15 +95,15 @@ fun ContentViewerScreen(
             pdfOffsetX = 0f
             pdfOffsetY = 0f
             try {
-                val rendered = PdfUtils.renderPdfPages(context, url, maxPages = 40)
+                val rendered = PdfUtils.renderPdfPages(context, url, maxPages = 35)
                 if (rendered.isNotEmpty()) {
                     pdfPages = rendered
                     pdfLoadError = false
                 } else {
                     pdfLoadError = true
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                t.printStackTrace()
                 pdfLoadError = true
             } finally {
                 isPdfLoading = false
@@ -119,6 +119,24 @@ fun ContentViewerScreen(
 
     var uploadMessage by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var cameraCaptureUri by remember { mutableStateOf<Uri?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                uploadMessage?.onReceiveValue(null)
+            } catch (_: Throwable) {}
+            uploadMessage = null
+            cameraCaptureUri = null
+            try {
+                webViewInstance?.let { wv ->
+                    wv.stopLoading()
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                }
+            } catch (_: Throwable) {}
+            webViewInstance = null
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -141,7 +159,9 @@ fun ContentViewerScreen(
                 uris = arrayOf(cameraCaptureUri!!)
             }
         }
-        uploadMessage?.onReceiveValue(uris)
+        try {
+            uploadMessage?.onReceiveValue(uris)
+        } catch (_: Throwable) {}
         uploadMessage = null
         cameraCaptureUri = null
     }
@@ -164,9 +184,7 @@ fun ContentViewerScreen(
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(intent)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+                } catch (_: Throwable) {}
             }
         }
     }
@@ -712,194 +730,197 @@ fun ContentViewerScreen(
                 // ==========================================
                 AndroidView(
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            settings.setSupportZoom(true)
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
-                            settings.allowFileAccess = true
-                            settings.allowContentAccess = true
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                        try {
+                            WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.setSupportZoom(true)
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                settings.allowFileAccess = true
+                                settings.allowContentAccess = true
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
-                            setDownloadListener { downloadUrl, _, _, mimetype, _ ->
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                setDownloadListener { downloadUrl, _, _, _, _ ->
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        ctx.startActivity(intent)
+                                    } catch (_: Throwable) {}
+                                }
+
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        super.onPageStarted(view, url, favicon)
+                                        isWebLoading = true
+                                        webHasError = false
                                     }
-                                    ctx.startActivity(intent)
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                }
-                            }
 
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    super.onPageStarted(view, url, favicon)
-                                    isWebLoading = true
-                                    webHasError = false
-                                }
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        isWebLoading = false
+                                    }
 
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    isWebLoading = false
-                                }
+                                    override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                        super.onReceivedError(view, request, error)
+                                        val errorCode = error?.errorCode ?: 0
+                                        if (request?.isForMainFrame == true &&
+                                            (errorCode == WebViewClient.ERROR_HOST_LOOKUP ||
+                                             errorCode == WebViewClient.ERROR_CONNECT ||
+                                             errorCode == WebViewClient.ERROR_TIMEOUT ||
+                                             errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE)) {
+                                            webHasError = true
+                                            isWebLoading = false
+                                        }
+                                    }
 
-                                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                                    super.onReceivedError(view, request, error)
-                                    val errorCode = error?.errorCode ?: 0
-                                    if (request?.isForMainFrame == true &&
-                                        (errorCode == WebViewClient.ERROR_HOST_LOOKUP ||
-                                         errorCode == WebViewClient.ERROR_CONNECT ||
-                                         errorCode == WebViewClient.ERROR_TIMEOUT ||
-                                         errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE)) {
+                                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                                         webHasError = true
                                         isWebLoading = false
-                                    }
-                                }
-
-                                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                                    webHasError = true
-                                    isWebLoading = false
-                                    try {
-                                        view?.let {
-                                            (it.parent as? ViewGroup)?.removeView(it)
-                                            it.destroy()
-                                        }
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-                                    webViewInstance = null
-                                    return true
-                                }
-
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                    val reqUrl = request?.url?.toString() ?: ""
-                                    if (reqUrl.startsWith("go:")) {
-                                        val resolved = resolveGoUrl(reqUrl)
-                                        view?.loadUrl(resolved)
-                                        return true
-                                    }
-                                    if (!reqUrl.startsWith("http://") && !reqUrl.startsWith("https://")) {
                                         try {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(reqUrl)).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            view?.let {
+                                                (it.parent as? ViewGroup)?.removeView(it)
+                                                it.destroy()
                                             }
-                                            ctx.startActivity(intent)
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        }
+                                        } catch (_: Throwable) {}
+                                        webViewInstance = null
                                         return true
                                     }
-                                    return false
-                                }
-                            }
 
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    webProgress = newProgress
-                                    if (newProgress >= 100) {
-                                        isWebLoading = false
-                                    }
-                                }
-
-                                override fun onPermissionRequest(request: PermissionRequest?) {
-                                    try {
-                                        request?.grant(request.resources)
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
-                                }
-
-                                override fun onShowFileChooser(
-                                    webView: WebView?,
-                                    filePathCallback: ValueCallback<Array<Uri>>?,
-                                    fileChooserParams: FileChooserParams?
-                                ): Boolean {
-                                    uploadMessage?.onReceiveValue(null)
-                                    uploadMessage = filePathCallback
-
-                                    // Request camera and storage permissions if needed
-                                    val permsToRequest = mutableListOf<String>()
-                                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                                        permsToRequest.add(Manifest.permission.CAMERA)
-                                    }
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                                            permsToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                        val reqUrl = request?.url?.toString() ?: ""
+                                        if (reqUrl.startsWith("go:")) {
+                                            val resolved = resolveGoUrl(reqUrl)
+                                            view?.loadUrl(resolved)
+                                            return true
                                         }
-                                    } else {
-                                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                                            permsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                        if (!reqUrl.startsWith("http://") && !reqUrl.startsWith("https://")) {
+                                            try {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(reqUrl)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                ctx.startActivity(intent)
+                                            } catch (_: Throwable) {}
+                                            return true
                                         }
-                                    }
-                                    if (permsToRequest.isNotEmpty()) {
-                                        permissionLauncher.launch(permsToRequest.toTypedArray())
-                                    }
-
-                                    // Camera Intent
-                                    val photoFile = try {
-                                        File.createTempFile("camera_upload_", ".jpg", ctx.cacheDir)
-                                    } catch (e: Exception) {
-                                        null
-                                    }
-
-                                    val cameraIntents = mutableListOf<Intent>()
-                                    if (photoFile != null) {
-                                        val photoUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", photoFile)
-                                        cameraCaptureUri = photoUri
-                                        val takePhotoIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                                            putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
-                                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        cameraIntents.add(takePhotoIntent)
-                                    }
-
-                                    // Gallery / Files Intent
-                                    val isMultiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                                    val acceptTypes = fileChooserParams?.acceptTypes
-                                    val mimeType = if (!acceptTypes.isNullOrEmpty() && acceptTypes[0].isNotBlank()) acceptTypes[0] else "image/*"
-
-                                    val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                        addCategory(Intent.CATEGORY_OPENABLE)
-                                        type = mimeType
-                                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, isMultiple)
-                                    }
-
-                                    val chooserIntent = Intent(Intent.ACTION_CHOOSER).apply {
-                                        putExtra(Intent.EXTRA_INTENT, contentIntent)
-                                        putExtra(Intent.EXTRA_TITLE, "ছবি বেছে নিন অথবা ক্যামেরা দিয়ে তুলুন")
-                                        if (cameraIntents.isNotEmpty()) {
-                                            putExtra(Intent.EXTRA_INITIAL_INTENTS, cameraIntents.toTypedArray())
-                                        }
-                                    }
-
-                                    try {
-                                        fileChooserLauncher.launch(chooserIntent)
-                                    } catch (e: Exception) {
-                                        uploadMessage?.onReceiveValue(null)
-                                        uploadMessage = null
-                                        cameraCaptureUri = null
                                         return false
                                     }
-                                    return true
                                 }
-                            }
 
-                            loadUrl(url)
-                            webViewInstance = this
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        webProgress = newProgress
+                                        if (newProgress >= 100) {
+                                            isWebLoading = false
+                                        }
+                                    }
+
+                                    override fun onPermissionRequest(request: PermissionRequest?) {
+                                        try {
+                                            request?.grant(request.resources)
+                                        } catch (_: Throwable) {}
+                                    }
+
+                                    override fun onShowFileChooser(
+                                        webView: WebView?,
+                                        filePathCallback: ValueCallback<Array<Uri>>?,
+                                        fileChooserParams: FileChooserParams?
+                                    ): Boolean {
+                                        try { uploadMessage?.onReceiveValue(null) } catch (_: Throwable) {}
+                                        uploadMessage = filePathCallback
+
+                                        val permsToRequest = mutableListOf<String>()
+                                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                            permsToRequest.add(Manifest.permission.CAMERA)
+                                        }
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                                                permsToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
+                                            }
+                                        } else {
+                                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                                                permsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                            }
+                                        }
+                                        if (permsToRequest.isNotEmpty()) {
+                                            try {
+                                                permissionLauncher.launch(permsToRequest.toTypedArray())
+                                            } catch (_: Throwable) {}
+                                        }
+
+                                        val photoFile = try {
+                                            File.createTempFile("camera_upload_", ".jpg", ctx.cacheDir)
+                                        } catch (_: Throwable) {
+                                            null
+                                        }
+
+                                        val cameraIntents = mutableListOf<Intent>()
+                                        if (photoFile != null) {
+                                            try {
+                                                val photoUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", photoFile)
+                                                cameraCaptureUri = photoUri
+                                                val takePhotoIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                                    putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                                                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                if (takePhotoIntent.resolveActivity(ctx.packageManager) != null) {
+                                                    cameraIntents.add(takePhotoIntent)
+                                                }
+                                            } catch (_: Throwable) {}
+                                        }
+
+                                        val isMultiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                                        val acceptTypes = fileChooserParams?.acceptTypes
+                                        val mimeType = if (!acceptTypes.isNullOrEmpty() && acceptTypes[0].isNotBlank()) acceptTypes[0] else "image/*"
+
+                                        val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                            type = mimeType
+                                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, isMultiple)
+                                        }
+
+                                        val chooserIntent = Intent(Intent.ACTION_CHOOSER).apply {
+                                            putExtra(Intent.EXTRA_INTENT, contentIntent)
+                                            putExtra(Intent.EXTRA_TITLE, "ছবি বেছে নিন অথবা ক্যামেরা দিয়ে তুলুন")
+                                            if (cameraIntents.isNotEmpty()) {
+                                                putExtra(Intent.EXTRA_INITIAL_INTENTS, cameraIntents.toTypedArray())
+                                            }
+                                        }
+
+                                        return try {
+                                            fileChooserLauncher.launch(chooserIntent)
+                                            true
+                                        } catch (_: Throwable) {
+                                            try { uploadMessage?.onReceiveValue(null) } catch (_: Throwable) {}
+                                            uploadMessage = null
+                                            cameraCaptureUri = null
+                                            false
+                                        }
+                                    }
+                                }
+
+                                loadUrl(url)
+                                webViewInstance = this
+                            }
+                        } catch (_: Throwable) {
+                            webHasError = true
+                            isWebLoading = false
+                            android.widget.FrameLayout(ctx)
                         }
                     },
-                    update = { webView ->
-                        webViewInstance = webView
+                    update = { view ->
+                        if (view is WebView) {
+                            webViewInstance = view
+                        }
                     },
                     modifier = Modifier.fillMaxSize()
                 )

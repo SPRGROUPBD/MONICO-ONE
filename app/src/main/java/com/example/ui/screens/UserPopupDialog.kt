@@ -60,7 +60,7 @@ fun UserPopupDialog(
                 // If image exists, show image
                 if (popup.image.isNotBlank()) {
                     AsyncImage(
-                        model = ImageUtils.resolveImageModel(popup.image),
+                        model = ImageUtils.rememberCoilImageRequest(popup.image, maxSizePx = 900),
                         contentDescription = popup.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

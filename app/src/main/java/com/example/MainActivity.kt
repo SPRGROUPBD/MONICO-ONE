@@ -74,38 +74,42 @@ class MainActivity : ComponentActivity() {
             val startupPermissionsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { permissionsMap ->
-                val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    permissionsMap[android.Manifest.permission.POST_NOTIFICATIONS] ?: false
-                } else true
-                if (notifGranted) {
-                    NotificationHelper.initNotificationChannel(applicationContext)
-                }
+                try {
+                    val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        permissionsMap[android.Manifest.permission.POST_NOTIFICATIONS] ?: false
+                    } else true
+                    if (notifGranted) {
+                        NotificationHelper.initNotificationChannel(applicationContext)
+                    }
+                } catch (_: Throwable) {}
             }
 
             LaunchedEffect(Unit) {
-                val neededPermissions = mutableListOf<String>()
-                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                    neededPermissions.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                    neededPermissions.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-                }
-                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    neededPermissions.add(android.Manifest.permission.CAMERA)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        neededPermissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+                try {
+                    val neededPermissions = mutableListOf<String>()
+                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        neededPermissions.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                        neededPermissions.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
                     }
-                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                        neededPermissions.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        neededPermissions.add(android.Manifest.permission.CAMERA)
                     }
-                } else {
-                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                        neededPermissions.add(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            neededPermissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                            neededPermissions.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+                        }
+                    } else {
+                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                            neededPermissions.add(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                        }
                     }
-                }
-                if (neededPermissions.isNotEmpty()) {
-                    startupPermissionsLauncher.launch(neededPermissions.toTypedArray())
-                }
+                    if (neededPermissions.isNotEmpty()) {
+                        startupPermissionsLauncher.launch(neededPermissions.toTypedArray())
+                    }
+                } catch (_: Throwable) {}
             }
 
             // Notification tap trigger listener
@@ -123,7 +127,9 @@ class MainActivity : ComponentActivity() {
             // Initial sync if logged in
             LaunchedEffect(currentUser) {
                 if (currentUser != null) {
-                    repository.syncAll()
+                    try {
+                        repository.syncAll()
+                    } catch (_: Throwable) {}
                 }
             }
 

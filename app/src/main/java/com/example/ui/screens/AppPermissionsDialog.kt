@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.ui.theme.MonicoAmber
 import com.example.ui.theme.MonicoBlue
 import com.example.ui.theme.MonicoGreen
@@ -52,6 +56,17 @@ fun AppPermissionsDialog(
 ) {
     val context = LocalContext.current
     var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun checkPermissionGranted(permission: String): Boolean {
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -75,10 +90,17 @@ fun AppPermissionsDialog(
     }
 
     val isFilesImagesGranted = remember(refreshTrigger) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            checkPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            checkPermissionGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                checkPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES) ||
+                    checkPermissionGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                checkPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES)
+            }
+            else -> {
+                checkPermissionGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
         }
     }
 
@@ -86,6 +108,14 @@ fun AppPermissionsDialog(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshTrigger++
+    }
+
+    fun safeLaunchPermissions(permissions: Array<String>) {
+        try {
+            multiplePermissionsLauncher.launch(permissions)
+        } catch (_: Throwable) {
+            Toast.makeText(context, "পারমিশন ডায়ালগ খোলা যায়নি", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun requestAllPermissions() {
@@ -99,7 +129,7 @@ fun AppPermissionsDialog(
         } else {
             listToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        multiplePermissionsLauncher.launch(listToRequest.toTypedArray())
+        safeLaunchPermissions(listToRequest.toTypedArray())
     }
 
     val allGranted = isLocationGranted && isNotificationGranted && isCameraGranted && isFilesImagesGranted
@@ -214,7 +244,7 @@ fun AppPermissionsDialog(
                     iconColor = MonicoBlue,
                     isGranted = isLocationGranted,
                     onRequest = {
-                        multiplePermissionsLauncher.launch(
+                        safeLaunchPermissions(
                             arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
                                 Manifest.permission.ACCESS_COARSE_LOCATION
@@ -232,7 +262,7 @@ fun AppPermissionsDialog(
                     isGranted = isNotificationGranted,
                     onRequest = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            multiplePermissionsLauncher.launch(
+                            safeLaunchPermissions(
                                 arrayOf(Manifest.permission.POST_NOTIFICATIONS)
                             )
                         } else {
@@ -249,7 +279,7 @@ fun AppPermissionsDialog(
                     iconColor = MonicoRed,
                     isGranted = isCameraGranted,
                     onRequest = {
-                        multiplePermissionsLauncher.launch(
+                        safeLaunchPermissions(
                             arrayOf(Manifest.permission.CAMERA)
                         )
                     }
@@ -264,11 +294,11 @@ fun AppPermissionsDialog(
                     isGranted = isFilesImagesGranted,
                     onRequest = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            multiplePermissionsLauncher.launch(
+                            safeLaunchPermissions(
                                 arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
                             )
                         } else {
-                            multiplePermissionsLauncher.launch(
+                            safeLaunchPermissions(
                                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                             )
                         }
@@ -306,8 +336,9 @@ fun AppPermissionsDialog(
                                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
                             }
                             context.startActivity(intent)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                        } catch (t: Throwable) {
+                            t.printStackTrace()
+                            Toast.makeText(context, "অ্যাপ সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
                         }
                     },
                     shape = RoundedCornerShape(12.dp),

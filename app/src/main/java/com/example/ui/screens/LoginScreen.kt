@@ -126,7 +126,7 @@ fun LoginScreen(
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
                         Text(
-                            text = "Mobile Edition (Firebase)",
+                            text = "Enterprise Mobile Portal",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = MonicoBlue,
                                 fontWeight = FontWeight.SemiBold
@@ -175,7 +175,7 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = employeeId,
                         onValueChange = { employeeId = it },
-                        placeholder = { Text("যেমন: KS বা KS003 বা 6") },
+                        placeholder = { Text("আপনার এমপ্লয়ি আইডি লিখুন") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Badge,

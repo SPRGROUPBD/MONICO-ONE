@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -229,7 +229,7 @@ fun NotificationsDialog(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(userNotifications, key = { it.id }) { notif ->
+                        itemsIndexed(userNotifications, key = { idx, notif -> "notif_${notif.id}_$idx" }) { _, notif ->
                             val isRead = readNotificationIds.contains(notif.id) || (notif.readBy[empId] == true)
                             NotificationCardItem(
                                 notification = notif,

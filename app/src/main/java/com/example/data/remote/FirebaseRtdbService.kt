@@ -24,13 +24,27 @@ class FirebaseRtdbService {
     private val baseUrl = "https://kushtia-depot-default-rtdb.firebaseio.com/MonicoOne"
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    private fun executeGetBody(url: String): Pair<Boolean, String?> {
+        return try {
+            val req = Request.Builder().url(url).get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    false to null
+                } else {
+                    true to res.body?.string()
+                }
+            }
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            false to null
+        }
+    }
+
     suspend fun fetchSyncMetaTimestamp(): Long? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url("$baseUrl/sync_meta/lastUpdated.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string()?.trim()
-            body?.toLongOrNull()
-        } catch (e: Exception) {
+            val (ok, body) = executeGetBody("$baseUrl/sync_meta/lastUpdated.json")
+            if (!ok) null else body?.trim()?.toLongOrNull()
+        } catch (_: Throwable) {
             null
         }
     }
@@ -38,18 +52,18 @@ class FirebaseRtdbService {
     suspend fun fetchMenusShallowKeys(): Set<String> = withContext(Dispatchers.IO) {
         val set = mutableSetOf<String>()
         try {
-            val req = Request.Builder().url("$baseUrl/menus.json?shallow=true").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext set
-            if (body.startsWith("{")) {
-                val json = JSONObject(body)
+            val (ok, body) = executeGetBody("$baseUrl/menus.json?shallow=true")
+            if (!ok || body.isNullOrBlank()) return@withContext set
+            val trimmed = body.trim()
+            if (trimmed.startsWith("{")) {
+                val json = JSONObject(trimmed)
                 val keys = json.keys()
                 while (keys.hasNext()) {
                     set.add(keys.next())
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
         }
         set
     }
@@ -65,31 +79,31 @@ class FirebaseRtdbService {
                 .url("$baseUrl/sync_meta.json")
                 .put(json.toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Throwable) {
             false
         }
     }
 
     fun fetchStringProperty(url: String): String? {
         return try {
-            val req = Request.Builder().url(url).get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string()?.trim()
+            val (ok, rawBody) = executeGetBody(url)
+            if (!ok) return null
+            val body = rawBody?.trim()
             if (body == null || body == "null" || body.isBlank()) null
             else if (body.startsWith("\"") && body.endsWith("\"") && body.length >= 2) {
                 body.substring(1, body.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
             } else {
                 body
             }
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
     /**
      * Ultra-fast single user authentication and profile fetch (<300ms, only ~150 bytes).
-     * Bypasses the 12.5MB payload by directly querying node properties in RTDB.
+     * Bypasses full payload download by directly querying node properties in RTDB.
      */
     suspend fun fetchSingleUser(userId: String): User? = withContext(Dispatchers.IO) {
         val clean = userId.trim()
@@ -105,14 +119,11 @@ class FirebaseRtdbService {
             }
         }
 
-        // If direct candidate lookups didn't find the node, query shallow keys (only 200 bytes)
         if (matchedKey == null) {
             try {
-                val shallowReq = Request.Builder().url("$baseUrl/users.json?shallow=true").get().build()
-                val shallowRes = client.newCall(shallowReq).execute()
-                val shallowBody = shallowRes.body?.string()
-                if (shallowBody != null && shallowBody != "null" && shallowBody.startsWith("{")) {
-                    val sJson = JSONObject(shallowBody)
+                val (ok, shallowBody) = executeGetBody("$baseUrl/users.json?shallow=true")
+                if (ok && !shallowBody.isNullOrBlank() && shallowBody != "null" && shallowBody.trim().startsWith("{")) {
+                    val sJson = JSONObject(shallowBody.trim())
                     val keys = sJson.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
@@ -122,8 +133,8 @@ class FirebaseRtdbService {
                         }
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                t.printStackTrace()
             }
         }
 
@@ -152,8 +163,8 @@ class FirebaseRtdbService {
                     profilePic = ""
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             null
         }
     }
@@ -164,51 +175,84 @@ class FirebaseRtdbService {
         fetchStringProperty("$baseUrl/users/$clean/profilePic.json")
     }
 
-    suspend fun fetchUsers(): Map<String, User> = withContext(Dispatchers.IO) {
+    suspend fun fetchUsersOrNull(): Map<String, User>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/users.json")
+        if (!ok) return@withContext null
         val result = mutableMapOf<String, User>()
         try {
-            val req = Request.Builder().url("$baseUrl/users.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext result
-            if (body == "null" || body.isBlank()) return@withContext result
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}") return@withContext result
 
-            val json = JSONObject(body)
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                val uObj = json.optJSONObject(key)
-                if (uObj != null) {
-                    result[key.uppercase()] = User(
-                        employeeId = uObj.optString("employeeId", key).uppercase(),
-                        fullName = uObj.optString("fullName", key),
-                        password = uObj.optString("password", ""),
-                        role = uObj.optString("role", "MPO"),
-                        status = uObj.optString("status", "active"),
-                        profilePic = uObj.optString("profilePic", "")
-                    )
-                }
+                val uObj = json.optJSONObject(key) ?: continue
+                val empId = uObj.optString("employeeId", key).ifBlank { key }.uppercase()
+                result[key.uppercase()] = User(
+                    employeeId = empId,
+                    fullName = uObj.optString("fullName", key),
+                    password = uObj.optString("password", ""),
+                    role = uObj.optString("role", "MPO").ifBlank { "MPO" },
+                    status = uObj.optString("status", "active").ifBlank { "active" },
+                    profilePic = uObj.optString("profilePic", "")
+                )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            result
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        result
     }
 
-    suspend fun fetchMenus(): List<MenuItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchUsers(): Map<String, User> = fetchUsersOrNull() ?: emptyMap()
+
+    private fun normalizeMenuGroup(raw: String): String {
+        val clean = raw.trim().lowercase()
+        return when (clean) {
+            "", "null" -> "grid2"
+            "grid1", "grid-1", "grid_1" -> "grid1"
+            "grid2", "grid-2", "grid_2" -> "grid2"
+            "grid3", "grid-3", "grid_3" -> "grid3"
+            "grid4", "grid-4", "grid_4" -> "grid4"
+            "grid5", "grid-5", "grid_5" -> "grid5"
+            "grid_stock", "grid-stock", "stock" -> "grid_stock"
+            "grid6", "grid-6", "grid_6" -> "grid6"
+            else -> raw.trim()
+        }
+    }
+
+    suspend fun fetchMenusOrNull(): List<MenuItem>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/menus.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<MenuItem>()
         try {
-            val req = Request.Builder().url("$baseUrl/menus.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
 
-            val json = JSONObject(body)
-            val keys = json.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val obj = json.optJSONObject(key) ?: continue
+            val rawItems = mutableListOf<Pair<String, JSONObject>>()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i)
+                    if (obj != null) {
+                        val itemId = obj.optString("id").ifBlank { "-M$i" }
+                        rawItems.add(itemId to obj)
+                    }
+                }
+            } else {
+                val json = JSONObject(trimmed)
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val obj = json.optJSONObject(key) ?: continue
+                    rawItems.add(key to obj)
+                }
+            }
 
-                // 1. Robust image extraction: JSONArray, JSONObject (indexed 0, 1...), single string, or fallback fields
+            for ((key, obj) in rawItems) {
                 val imgList = mutableListOf<String>()
                 val imgArr = obj.optJSONArray("images")
                 if (imgArr != null) {
@@ -240,7 +284,6 @@ class FirebaseRtdbService {
                     }
                 }
 
-                // Additional fallback for singular image fields used by website admin
                 val fallbackImg = listOf(
                     obj.optString("image"),
                     obj.optString("imageUrl"),
@@ -252,7 +295,6 @@ class FirebaseRtdbService {
                     imgList.add(fallbackImg.trim())
                 }
 
-                // 2. Robust URL extraction: checks url, fileUrl, pdfUrl, downloadUrl, link, targetUrl, etc.
                 val extractedUrl = listOf(
                     obj.optString("url"),
                     obj.optString("fileUrl"),
@@ -272,6 +314,11 @@ class FirebaseRtdbService {
                     obj.optString("filePath")
                 ).firstOrNull { !it.isNullOrBlank() && it != "null" }?.trim() ?: ""
 
+                val itemTitle = obj.optString("title", "").trim()
+                if (itemTitle.isBlank() && extractedUrl.isBlank() && imgList.isEmpty()) {
+                    continue // Skip empty/ghost records in Firebase
+                }
+
                 val seenMap = mutableMapOf<String, Boolean>()
                 val seenObj = obj.optJSONObject("seenBy")
                 if (seenObj != null) {
@@ -282,136 +329,153 @@ class FirebaseRtdbService {
                     }
                 }
 
+                val groupVal = normalizeMenuGroup(obj.optString("group", "grid2"))
+
                 list.add(
                     MenuItem(
                         id = key,
-                        group = obj.optString("group", "grid2"),
-                        title = obj.optString("title", ""),
-                        icon = obj.optString("icon", "fa-folder"),
+                        group = groupVal,
+                        title = itemTitle.ifBlank { "Untitled" },
+                        icon = obj.optString("icon", "fa-folder").ifBlank { "fa-folder" },
                         url = extractedUrl,
                         images = imgList,
-                        allowedRole = obj.optString("allowedRole", "ALL"),
-                        month = obj.optString("month", ""),
-                        date = obj.optString("date", ""),
-                        color = obj.optString("color", ""),
+                        allowedRole = obj.optString("allowedRole", "ALL").ifBlank { "ALL" },
+                        month = obj.optString("month", "").let { if (it == "null") "" else it },
+                        date = obj.optString("date", "").let { if (it == "null") "" else it },
+                        color = obj.optString("color", "").let { if (it == "null") "" else it },
                         isPinned = obj.optBoolean("isPinned", false),
-                        status = obj.optString("status", "active"),
+                        status = obj.optString("status", "active").ifBlank { "active" },
                         seenBy = seenMap
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
-    suspend fun fetchSliders(): List<SliderItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchMenus(): List<MenuItem> = fetchMenusOrNull() ?: emptyList()
+
+    suspend fun fetchSlidersOrNull(): List<SliderItem>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/sliders.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<SliderItem>()
         try {
-            val req = Request.Builder().url("$baseUrl/sliders.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 val obj = json.optJSONObject(key) ?: continue
-                list.add(
-                    SliderItem(
-                        id = key,
-                        title = obj.optString("title", ""),
-                        image = obj.optString("image", "")
-                    )
-                )
+                val title = obj.optString("title", "").trim()
+                val image = obj.optString("image", "").trim()
+                if (title.isBlank() && image.isBlank()) continue
+                list.add(SliderItem(id = key, title = title, image = image))
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
-    suspend fun fetchNotices(): List<NoticeItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchSliders(): List<SliderItem> = fetchSlidersOrNull() ?: emptyList()
+
+    suspend fun fetchNoticesOrNull(): List<NoticeItem>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/notices.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<NoticeItem>()
         try {
-            val req = Request.Builder().url("$baseUrl/notices.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 val obj = json.optJSONObject(key) ?: continue
-                list.add(
-                    NoticeItem(
-                        id = key,
-                        text = obj.optString("text", "")
-                    )
-                )
+                val text = obj.optString("text", "").trim()
+                if (text.isBlank()) continue
+                list.add(NoticeItem(id = key, text = text))
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
-    suspend fun fetchPopups(): List<PopupNotice> = withContext(Dispatchers.IO) {
+    suspend fun fetchNotices(): List<NoticeItem> = fetchNoticesOrNull() ?: emptyList()
+
+    suspend fun fetchPopupsOrNull(): List<PopupNotice>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/popup_notices.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<PopupNotice>()
         try {
-            val req = Request.Builder().url("$baseUrl/popup_notices.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 val obj = json.optJSONObject(key) ?: continue
+                val title = obj.optString("title", "").trim()
+                val pBody = obj.optString("body", "").trim()
+                val image = obj.optString("image", "").trim()
+                if (title.isBlank() && pBody.isBlank() && image.isBlank()) continue
                 list.add(
                     PopupNotice(
                         id = key,
-                        title = obj.optString("title", ""),
-                        body = obj.optString("body", ""),
-                        status = obj.optString("status", "active"),
-                        type = obj.optString("type", "general"),
-                        image = obj.optString("image", "")
+                        title = title,
+                        body = pBody,
+                        status = obj.optString("status", "active").ifBlank { "active" },
+                        type = obj.optString("type", "general").ifBlank { "general" },
+                        image = image
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
-    suspend fun fetchCards(path: String): List<ContentCard> = withContext(Dispatchers.IO) {
+    suspend fun fetchPopups(): List<PopupNotice> = fetchPopupsOrNull() ?: emptyList()
+
+    suspend fun fetchCardsOrNull(path: String): List<ContentCard>? = withContext(Dispatchers.IO) {
+        val (okPrimary, bodyPrimary) = executeGetBody("$baseUrl/$path.json")
+        var body = bodyPrimary
+        var ok = okPrimary
+
+        if ((!ok || body.isNullOrBlank() || body == "null" || body.trim() == "{}") && path == "product_target_sheets") {
+            val (okAlt, altBody) = executeGetBody("$baseUrl/target_sheets.json")
+            if (okAlt) {
+                ok = true
+                if (!altBody.isNullOrBlank() && altBody != "null" && altBody.trim() != "{}") {
+                    body = altBody
+                }
+            }
+        }
+
+        if (!ok) return@withContext null
+
         val list = mutableListOf<ContentCard>()
         try {
-            val req = Request.Builder().url("$baseUrl/$path.json").get().build()
-            val res = client.newCall(req).execute()
-            var body = res.body?.string()
-
-            // If product_target_sheets is empty or 404, check alternate path target_sheets
-            if ((body == null || body == "null" || body.isBlank() || body.trim() == "{}") && path == "product_target_sheets") {
-                try {
-                    val altReq = Request.Builder().url("$baseUrl/target_sheets.json").get().build()
-                    val altRes = client.newCall(altReq).execute()
-                    val altBody = altRes.body?.string()
-                    if (!altBody.isNullOrBlank() && altBody != "null" && altBody.trim() != "{}") {
-                        body = altBody
-                    }
-                } catch (_: Exception) {}
+            val trimmedBody = body?.trim()
+            if (trimmedBody.isNullOrBlank() || trimmedBody == "null" || trimmedBody == "{}" || trimmedBody == "[]") {
+                return@withContext list
             }
 
-            if (body == null || body == "null" || body.isBlank()) return@withContext list
-
             val rawItems = mutableListOf<Pair<String, JSONObject>>()
-            val trimmedBody = body.trim()
             if (trimmedBody.startsWith("[")) {
                 val arr = JSONArray(trimmedBody)
                 for (i in 0 until arr.length()) {
@@ -483,67 +547,84 @@ class FirebaseRtdbService {
                     obj.optString("link")
                 ).firstOrNull { !it.isNullOrBlank() && it != "null" }?.trim() ?: ""
 
+                val cardTitle = obj.optString("title", "").trim()
+                if (cardTitle.isBlank() && extractedUrl.isBlank() && imgList.isEmpty() && fallbackImg.isBlank()) {
+                    continue
+                }
+
                 val cardId = obj.optString("id").ifBlank { key }
                 list.add(
                     ContentCard(
                         id = cardId,
-                        title = obj.optString("title", ""),
+                        title = cardTitle,
                         url = extractedUrl,
                         images = imgList,
                         image = fallbackImg.ifBlank { imgList.firstOrNull() ?: "" }
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
-    suspend fun fetchSidebarMenus(): List<SidebarMenuItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchCards(path: String): List<ContentCard> = fetchCardsOrNull(path) ?: emptyList()
+
+    suspend fun fetchSidebarMenusOrNull(): List<SidebarMenuItem>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/sidebar_menus.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<SidebarMenuItem>()
         try {
-            val req = Request.Builder().url("$baseUrl/sidebar_menus.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 val obj = json.optJSONObject(key) ?: continue
+                val name = obj.optString("name", "").trim()
+                val url = obj.optString("url", "").trim()
+                if (name.isBlank() && url.isBlank()) continue
                 list.add(
                     SidebarMenuItem(
                         id = key,
-                        name = obj.optString("name", ""),
-                        url = obj.optString("url", ""),
-                        icon = obj.optString("icon", "fa-link"),
-                        status = obj.optString("status", "active"),
-                        allowedRole = obj.optString("allowedRole", "SUPER_ADMIN,DIC")
+                        name = name,
+                        url = url,
+                        icon = obj.optString("icon", "fa-link").ifBlank { "fa-link" },
+                        status = obj.optString("status", "active").ifBlank { "active" },
+                        allowedRole = obj.optString("allowedRole", "SUPER_ADMIN,DIC").ifBlank { "SUPER_ADMIN,DIC" }
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list
     }
 
+    suspend fun fetchSidebarMenus(): List<SidebarMenuItem> = fetchSidebarMenusOrNull() ?: emptyList()
+
     suspend fun markMenuSeen(menuId: String, employeeId: String) = withContext(Dispatchers.IO) {
+        if (menuId.isBlank() || employeeId.isBlank()) return@withContext
         try {
             val json = JSONObject().put(employeeId, true).toString()
             val req = Request.Builder()
                 .url("$baseUrl/menus/$menuId/seenBy.json")
                 .patch(json.toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { }
+        } catch (t: Throwable) {
+            t.printStackTrace()
         }
     }
 
     suspend fun updateUser(employeeId: String, fullName: String, password: String, profilePic: String?) = withContext(Dispatchers.IO) {
+        if (employeeId.isBlank()) return@withContext
         try {
             val json = JSONObject()
             json.put("fullName", fullName)
@@ -557,13 +638,14 @@ class FirebaseRtdbService {
                 .url("$baseUrl/users/$employeeId.json")
                 .patch(json.toString().toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { }
+        } catch (t: Throwable) {
+            t.printStackTrace()
         }
     }
 
     suspend fun updatePresence(employeeId: String, fullName: String, role: String) = withContext(Dispatchers.IO) {
+        if (employeeId.isBlank()) return@withContext
         try {
             val json = JSONObject()
                 .put("employeeId", employeeId)
@@ -575,21 +657,24 @@ class FirebaseRtdbService {
                 .url("$baseUrl/online_users/$employeeId.json")
                 .put(json.toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { }
+        } catch (t: Throwable) {
+            t.printStackTrace()
         }
     }
 
     // Admin operations
     suspend fun saveMenuItem(menu: MenuItem): Boolean = withContext(Dispatchers.IO) {
+        val cleanTitle = menu.title.trim()
+        if (cleanTitle.isBlank()) return@withContext false
         try {
+            val normalizedGroup = normalizeMenuGroup(menu.group)
             val json = JSONObject()
-                .put("group", menu.group)
-                .put("title", menu.title)
+                .put("group", normalizedGroup)
+                .put("title", cleanTitle)
                 .put("icon", menu.icon)
                 .put("url", menu.url)
-                .put("fileUrl", menu.url) // Website admin compatibility
+                .put("fileUrl", menu.url)
                 .put("allowedRole", menu.allowedRole)
                 .put("month", menu.month)
                 .put("date", menu.date)
@@ -601,7 +686,7 @@ class FirebaseRtdbService {
             menu.images.forEach { arr.put(it) }
             json.put("images", arr)
             if (menu.images.isNotEmpty()) {
-                json.put("image", menu.images[0]) // Website admin compatibility
+                json.put("image", menu.images[0])
             }
 
             val targetUrl = if (menu.id.isNotEmpty()) "$baseUrl/menus/${menu.id}.json" else "$baseUrl/menus.json"
@@ -610,21 +695,16 @@ class FirebaseRtdbService {
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            val res = client.newCall(req).execute()
-            res.isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
-    /**
-     * Opens an SSE (Server-Sent Events) live streaming call to /menus.json in Firebase RTDB.
-     * Fires events in real time whenever web admin adds, edits, or deletes any menu item or file.
-     */
     fun openMenusEventStream(): okhttp3.Call {
         val streamClient = client.newBuilder()
-            .readTimeout(0, TimeUnit.MILLISECONDS) // infinite read timeout for SSE stream
+            .readTimeout(0, TimeUnit.MILLISECONDS)
             .build()
         val req = Request.Builder()
             .url("$baseUrl/menus.json")
@@ -634,41 +714,45 @@ class FirebaseRtdbService {
     }
 
     suspend fun deleteMenuItem(menuId: String): Boolean = withContext(Dispatchers.IO) {
+        if (menuId.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/menus/$menuId.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun saveUser(user: User): Boolean = withContext(Dispatchers.IO) {
+        val cleanId = user.employeeId.trim().uppercase()
+        if (cleanId.isBlank()) return@withContext false
         try {
             val json = JSONObject()
-                .put("employeeId", user.employeeId.uppercase())
-                .put("fullName", user.fullName)
+                .put("employeeId", cleanId)
+                .put("fullName", user.fullName.trim())
                 .put("password", user.password)
                 .put("role", user.role)
                 .put("status", user.status)
                 .put("profilePic", user.profilePic)
             val req = Request.Builder()
-                .url("$baseUrl/users/${user.employeeId.uppercase()}.json")
+                .url("$baseUrl/users/$cleanId.json")
                 .put(json.toString().toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteUser(employeeId: String): Boolean = withContext(Dispatchers.IO) {
+        if (employeeId.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/users/$employeeId.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -676,53 +760,56 @@ class FirebaseRtdbService {
     suspend fun saveSlider(slider: SliderItem): Boolean = withContext(Dispatchers.IO) {
         try {
             val json = JSONObject()
-                .put("title", slider.title)
-                .put("image", slider.image)
+                .put("title", slider.title.trim())
+                .put("image", slider.image.trim())
             val targetUrl = if (slider.id.isNotEmpty()) "$baseUrl/sliders/${slider.id}.json" else "$baseUrl/sliders.json"
             val req = if (slider.id.isNotEmpty()) {
                 Request.Builder().url(targetUrl).put(json.toString().toRequestBody(jsonMedia)).build()
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteSlider(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/sliders/$id.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun saveNotice(text: String, id: String = ""): Boolean = withContext(Dispatchers.IO) {
+        if (text.trim().isBlank()) return@withContext false
         try {
-            val json = JSONObject().put("text", text)
+            val json = JSONObject().put("text", text.trim())
             val targetUrl = if (id.isNotEmpty()) "$baseUrl/notices/$id.json" else "$baseUrl/notices.json"
             val req = if (id.isNotEmpty()) {
                 Request.Builder().url(targetUrl).put(json.toString().toRequestBody(jsonMedia)).build()
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteNotice(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/notices/$id.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -730,41 +817,43 @@ class FirebaseRtdbService {
     suspend fun savePopup(popup: PopupNotice): Boolean = withContext(Dispatchers.IO) {
         try {
             val json = JSONObject()
-                .put("title", popup.title)
-                .put("body", popup.body)
+                .put("title", popup.title.trim())
+                .put("body", popup.body.trim())
                 .put("status", popup.status)
                 .put("type", popup.type)
-                .put("image", popup.image)
+                .put("image", popup.image.trim())
             val targetUrl = if (popup.id.isNotEmpty()) "$baseUrl/popup_notices/${popup.id}.json" else "$baseUrl/popup_notices.json"
             val req = if (popup.id.isNotEmpty()) {
                 Request.Builder().url(targetUrl).put(json.toString().toRequestBody(jsonMedia)).build()
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deletePopup(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/popup_notices/$id.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun saveContentCard(path: String, card: ContentCard): Boolean = withContext(Dispatchers.IO) {
+        if (card.title.trim().isBlank()) return@withContext false
         try {
             val json = JSONObject()
                 .put("id", card.id)
-                .put("title", card.title)
+                .put("title", card.title.trim())
                 .put("url", card.url)
-                .put("fileUrl", card.url) // Website admin compatibility
+                .put("fileUrl", card.url)
                 .put("file_url", card.url)
                 .put("pdfUrl", card.url)
                 .put("image", card.image.ifBlank { card.images.firstOrNull() ?: "" })
@@ -780,46 +869,47 @@ class FirebaseRtdbService {
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            val isSuccess = client.newCall(req).execute().isSuccessful
+            val isSuccess = client.newCall(req).execute().use { it.isSuccessful }
 
-            // If saving target sheets, mirror to target_sheets node as well for website admin compatibility
             if (path == "product_target_sheets" && card.id.isNotEmpty()) {
                 try {
                     val altUrl = "$baseUrl/target_sheets/${card.id}.json"
                     val altReq = Request.Builder().url(altUrl).put(json.toString().toRequestBody(jsonMedia)).build()
-                    client.newCall(altReq).execute()
-                } catch (_: Exception) {}
+                    client.newCall(altReq).execute().use { }
+                } catch (_: Throwable) {}
             }
 
             isSuccess
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteContentCard(path: String, id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/$path/$id.json").delete().build()
-            val success = client.newCall(req).execute().isSuccessful
+            val success = client.newCall(req).execute().use { it.isSuccessful }
             if (path == "product_target_sheets") {
                 try {
                     val altReq = Request.Builder().url("$baseUrl/target_sheets/$id.json").delete().build()
-                    client.newCall(altReq).execute()
-                } catch (_: Exception) {}
+                    client.newCall(altReq).execute().use { }
+                } catch (_: Throwable) {}
             }
             success
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun saveSidebarMenu(menu: SidebarMenuItem): Boolean = withContext(Dispatchers.IO) {
+        if (menu.name.trim().isBlank()) return@withContext false
         try {
             val json = JSONObject()
-                .put("name", menu.name)
-                .put("url", menu.url)
+                .put("name", menu.name.trim())
+                .put("url", menu.url.trim())
                 .put("icon", menu.icon)
                 .put("status", menu.status)
                 .put("allowedRole", menu.allowedRole)
@@ -829,32 +919,34 @@ class FirebaseRtdbService {
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteSidebarMenu(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/sidebar_menus/$id.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
-    suspend fun fetchNotifications(): List<NotificationItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchNotificationsOrNull(): List<NotificationItem>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/notifications.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<NotificationItem>()
         try {
-            val req = Request.Builder().url("$baseUrl/notifications.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -877,19 +969,22 @@ class FirebaseRtdbService {
                         message = obj.optString("message", ""),
                         timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                         dateFormatted = obj.optString("dateFormatted", ""),
-                        targetRole = obj.optString("targetRole", "ALL"),
-                        type = obj.optString("type", "info"),
+                        targetRole = obj.optString("targetRole", "ALL").ifBlank { "ALL" },
+                        type = obj.optString("type", "info").ifBlank { "info" },
                         senderName = obj.optString("senderName", "Super Admin"),
                         targetUrl = obj.optString("targetUrl", ""),
                         readBy = readMap
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list.sortedByDescending { it.timestamp }
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list.sortedByDescending { it.timestamp }
     }
+
+    suspend fun fetchNotifications(): List<NotificationItem> = fetchNotificationsOrNull() ?: emptyList()
 
     suspend fun saveNotification(item: NotificationItem): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -913,32 +1008,34 @@ class FirebaseRtdbService {
             } else {
                 Request.Builder().url(targetUrl).post(json.toString().toRequestBody(jsonMedia)).build()
             }
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun deleteNotification(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext false
         try {
             val req = Request.Builder().url("$baseUrl/notifications/$id.json").delete().build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
     suspend fun markNotificationRead(notificationId: String, empId: String): Boolean = withContext(Dispatchers.IO) {
+        if (notificationId.isBlank() || empId.isBlank()) return@withContext false
         try {
             val req = Request.Builder()
                 .url("$baseUrl/notifications/$notificationId/readBy/$empId.json")
                 .put("true".toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -971,9 +1068,9 @@ class FirebaseRtdbService {
                 .url("$baseUrl/camera_verifications/$cleanEmp.json")
                 .put(json.toString().toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -982,15 +1079,10 @@ class FirebaseRtdbService {
         val cleanEmp = empId.trim().uppercase()
         if (cleanEmp.isBlank()) return@withContext null
         try {
-            val req = Request.Builder()
-                .url("$baseUrl/camera_verifications/$cleanEmp.json")
-                .get()
-                .build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext null
-            if (body == "null" || body.isBlank()) return@withContext null
+            val (ok, body) = executeGetBody("$baseUrl/camera_verifications/$cleanEmp.json")
+            if (!ok || body.isNullOrBlank() || body.trim() == "null") return@withContext null
 
-            val obj = JSONObject(body)
+            val obj = JSONObject(body.trim())
             CameraVerification(
                 id = obj.optString("id", cleanEmp),
                 employeeId = obj.optString("employeeId", cleanEmp),
@@ -1003,8 +1095,8 @@ class FirebaseRtdbService {
                 locationText = obj.optString("locationText", ""),
                 note = obj.optString("note", "")
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             null
         }
     }
@@ -1027,9 +1119,9 @@ class FirebaseRtdbService {
                 .url("$baseUrl/camera_verifications/$cleanEmp.json")
                 .patch(json.toString().toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -1042,17 +1134,16 @@ class FirebaseRtdbService {
         val cleanEmp = empId.trim().uppercase()
         if (cleanEmp.isBlank()) return@withContext false
         try {
-            val json = JSONObject()
-                .put("status", status)
+            val json = JSONObject().put("status", status)
             if (note.isNotBlank()) json.put("note", note)
 
             val req = Request.Builder()
                 .url("$baseUrl/camera_verifications/$cleanEmp.json")
                 .patch(json.toString().toRequestBody(jsonMedia))
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
@@ -1065,22 +1156,23 @@ class FirebaseRtdbService {
                 .url("$baseUrl/camera_verifications/$cleanEmp.json")
                 .delete()
                 .build()
-            client.newCall(req).execute().isSuccessful
-        } catch (e: Exception) {
-            e.printStackTrace()
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         }
     }
 
-    suspend fun fetchAllCameraVerifications(): List<CameraVerification> = withContext(Dispatchers.IO) {
+    suspend fun fetchAllCameraVerificationsOrNull(): List<CameraVerification>? = withContext(Dispatchers.IO) {
+        val (ok, body) = executeGetBody("$baseUrl/camera_verifications.json")
+        if (!ok) return@withContext null
         val list = mutableListOf<CameraVerification>()
         try {
-            val req = Request.Builder().url("$baseUrl/camera_verifications.json").get().build()
-            val res = client.newCall(req).execute()
-            val body = res.body?.string() ?: return@withContext list
-            if (body == "null" || body.isBlank()) return@withContext list
-
-            val json = JSONObject(body)
+            val trimmed = body?.trim()
+            if (trimmed.isNullOrBlank() || trimmed == "null" || trimmed == "{}" || trimmed == "[]") {
+                return@withContext list
+            }
+            val json = JSONObject(trimmed)
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -1100,10 +1192,13 @@ class FirebaseRtdbService {
                     )
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            list.sortedByDescending { it.requestedAt }
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            null
         }
-        list.sortedByDescending { it.requestedAt }
     }
+
+    suspend fun fetchAllCameraVerifications(): List<CameraVerification> = fetchAllCameraVerificationsOrNull() ?: emptyList()
 }
 

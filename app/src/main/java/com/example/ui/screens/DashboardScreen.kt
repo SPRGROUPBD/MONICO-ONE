@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.asImageBitmap
@@ -16,7 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +66,10 @@ fun DashboardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
 
     val currentUser by repository.currentUser.collectAsState()
     val menus by repository.menus.collectAsState()
@@ -288,8 +293,11 @@ fun DashboardScreen(
                         }
 
                         Spacer(modifier = Modifier.weight(1f))
+                        val currentYear = remember {
+                            java.text.SimpleDateFormat("yyyy", java.util.Locale.ENGLISH).format(java.util.Date())
+                        }
                         Text(
-                            text = "Version 1.0.0 (Mobile Firebase)\n© 2026 Monico One",
+                            text = "Version 1.0.0 (Enterprise Portal)\n© $currentYear Monico One",
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -481,7 +489,7 @@ fun DashboardScreen(
                                         val pic = currentUser?.profilePic ?: ""
                                         if (pic.isNotBlank()) {
                                             AsyncImage(
-                                                model = ImageUtils.resolveImageModel(pic),
+                                                model = ImageUtils.rememberCoilImageRequest(pic, maxSizePx = 200),
                                                 contentDescription = "Profile",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -544,7 +552,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(pinnedMenus) { item ->
+                            itemsIndexed(pinnedMenus, key = { idx, item -> "pinned_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -600,7 +608,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(grid2Menus) { item ->
+                            itemsIndexed(grid2Menus, key = { idx, item -> "g2_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -628,7 +636,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(grid3Menus) { item ->
+                            itemsIndexed(grid3Menus, key = { idx, item -> "g3_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -656,7 +664,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(grid4Menus) { item ->
+                            itemsIndexed(grid4Menus, key = { idx, item -> "g4_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -684,7 +692,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(grid5Menus) { item ->
+                            itemsIndexed(grid5Menus, key = { idx, item -> "g5_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -712,7 +720,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(gridStockMenus) { item ->
+                            itemsIndexed(gridStockMenus, key = { idx, item -> "gstock_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -740,7 +748,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(trainingCards) { card ->
+                            itemsIndexed(trainingCards, key = { idx, card -> "tr_${card.id}_$idx" }) { _, card ->
                                 ContentCardItem(
                                     card = card,
                                     onClick = { handleContentCardClick(card, context, onOpenUrl, onOpenImageViewer) }
@@ -764,7 +772,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
-                            items(productCards) { card ->
+                            itemsIndexed(productCards, key = { idx, card -> "prod_${card.id}_$idx" }) { _, card ->
                                 ContentCardItem(
                                     card = card,
                                     onClick = { handleContentCardClick(card, context, onOpenUrl, onOpenImageViewer) }
@@ -789,14 +797,14 @@ fun DashboardScreen(
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
                             // Target Sheets saved as ContentCards (from Admin Cards tab or Firebase product_target_sheets)
-                            items(targetSheets) { card ->
+                            itemsIndexed(targetSheets, key = { idx, card -> "ts_${card.id}_$idx" }) { _, card ->
                                 ContentCardItem(
                                     card = card,
                                     onClick = { handleContentCardClick(card, context, onOpenUrl, onOpenImageViewer) }
                                 )
                             }
                             // Target Sheets saved as MenuItems (from Admin Grid 6 or web admin menus with group=grid6)
-                            items(grid6Menus) { item ->
+                            itemsIndexed(grid6Menus, key = { idx, item -> "g6_${item.id}_$idx" }) { _, item ->
                                 MenuItemCard(
                                     item = item,
                                     currentEmpId = currentUser?.employeeId ?: "",
@@ -821,8 +829,11 @@ fun DashboardScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val footerYear = remember {
+                            java.text.SimpleDateFormat("yyyy", java.util.Locale.ENGLISH).format(java.util.Date())
+                        }
                         Text(
-                            text = "© 2026 Monico One Mobile Edition",
+                            text = "© $footerYear Monico One Mobile Edition",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
@@ -861,9 +872,11 @@ fun DashboardScreen(
                     val intent = android.content.Intent(
                         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         android.net.Uri.fromParts("package", context.packageName, null)
-                    )
+                    ).apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                     context.startActivity(intent)
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     Toast.makeText(context, "অ্যাপ সেটিংস খুলতে ব্যর্থ হয়েছে", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1124,14 +1137,19 @@ private fun SectionHeader(title: String, icon: androidx.compose.ui.graphics.vect
 
 @Composable
 private fun SliderCarousel(sliders: List<SliderItem>, onSliderClick: (SliderItem) -> Unit) {
+    if (sliders.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { sliders.size })
 
     LaunchedEffect(sliders.size) {
-        while (true) {
-            delay(4500)
-            if (sliders.isNotEmpty()) {
-                val next = (pagerState.currentPage + 1) % sliders.size
-                pagerState.animateScrollToPage(next)
+        if (sliders.size > 1) {
+            while (true) {
+                delay(4500)
+                if (sliders.size > 1) {
+                    try {
+                        val next = (pagerState.currentPage + 1) % sliders.size
+                        pagerState.animateScrollToPage(next)
+                    } catch (_: Throwable) {}
+                }
             }
         }
     }
@@ -1148,14 +1166,14 @@ private fun SliderCarousel(sliders: List<SliderItem>, onSliderClick: (SliderItem
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                val slide = sliders[page]
+                val slide = sliders.getOrNull(page) ?: return@HorizontalPager
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clickable { onSliderClick(slide) }
                 ) {
                     AsyncImage(
-                        model = slide.image,
+                        model = ImageUtils.rememberCoilImageRequest(slide.image, maxSizePx = 1080),
                         contentDescription = slide.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -1182,19 +1200,21 @@ private fun SliderCarousel(sliders: List<SliderItem>, onSliderClick: (SliderItem
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                repeat(sliders.size) { idx ->
-                    Box(
-                        modifier = Modifier
-                            .size(if (pagerState.currentPage == idx) 8.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(if (pagerState.currentPage == idx) MonicoBlue else Color.White.copy(alpha = 0.5f))
-                    )
+            if (sliders.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    repeat(sliders.size) { idx ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (pagerState.currentPage == idx) 8.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(if (pagerState.currentPage == idx) MonicoBlue else Color.White.copy(alpha = 0.5f))
+                        )
+                    }
                 }
             }
         }
@@ -1273,8 +1293,11 @@ private fun MonthFilterBar(
     activeRole: String
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val currentYear = remember {
+        java.text.SimpleDateFormat("yyyy", java.util.Locale.ENGLISH).format(java.util.Date())
+    }
     val months = listOf(
-        "ALL" to "সকল মাস (All Months 2026)",
+        "ALL" to "সকল মাস (All Months $currentYear)",
         "January" to "জানুয়ারি (January)",
         "February" to "ফেব্রুয়ারি (February)",
         "March" to "মার্চ (March)",
@@ -1497,7 +1520,7 @@ private fun MenuItemCard(
             if (hasImagePreview) {
                 // Image preview with overlay
                 AsyncImage(
-                    model = ImageUtils.resolveImageModel(imageList[0]),
+                    model = ImageUtils.rememberCoilImageRequest(imageList[0], maxSizePx = 420),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1657,7 +1680,10 @@ private fun MenuItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (item.month.isNotBlank() || item.date.isNotBlank()) {
-                    val dateLabel = if (item.month.isNotBlank()) "${item.month.take(3)}-26" else item.date
+                    val shortYear = remember {
+                        java.text.SimpleDateFormat("yy", java.util.Locale.ENGLISH).format(java.util.Date())
+                    }
+                    val dateLabel = if (item.month.isNotBlank()) "${item.month.take(3)}-$shortYear" else item.date
                     Text(
                         text = dateLabel,
                         fontSize = 9.sp,
@@ -1730,7 +1756,7 @@ private fun ContentCardItem(
                 }
             } else if (imageList.isNotEmpty()) {
                 AsyncImage(
-                    model = ImageUtils.resolveImageModel(imageList[0]),
+                    model = ImageUtils.rememberCoilImageRequest(imageList[0], maxSizePx = 420),
                     contentDescription = card.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -1888,7 +1914,7 @@ private fun CameraVerificationDialog(
                 if (loc != null) {
                     locationNote = "GPS: ${"%.4f".format(loc.latitude)}, ${"%.4f".format(loc.longitude)}"
                 }
-            } catch (_: SecurityException) {}
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1897,7 +1923,11 @@ private fun CameraVerificationDialog(
     ) { isGranted ->
         hasCameraPermission = isGranted
         if (isGranted) {
-            takePictureLauncher.launch(null)
+            try {
+                takePictureLauncher.launch(null)
+            } catch (_: Throwable) {
+                Toast.makeText(context, "ক্যামেরা খোলা সম্ভব হয়নি", Toast.LENGTH_SHORT).show()
+            }
         } else {
             Toast.makeText(context, "ক্যামেরা ব্যবহারের অনুমতি প্রয়োজন!", Toast.LENGTH_SHORT).show()
         }
@@ -1906,7 +1936,9 @@ private fun CameraVerificationDialog(
     // Auto-prompt camera permission if not yet granted
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+            try {
+                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1968,7 +2000,11 @@ private fun CameraVerificationDialog(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
-                                    onClick = { cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA) },
+                                    onClick = {
+                                        try {
+                                            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                                        } catch (_: Throwable) {}
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = MonicoRed),
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f),
@@ -1984,9 +2020,11 @@ private fun CameraVerificationDialog(
                                             val intent = android.content.Intent(
                                                 android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                                 android.net.Uri.fromParts("package", context.packageName, null)
-                                            )
+                                            ).apply {
+                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
                                             context.startActivity(intent)
-                                        } catch (_: Exception) {}
+                                        } catch (_: Throwable) {}
                                     },
                                     shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f),
@@ -2037,17 +2075,21 @@ private fun CameraVerificationDialog(
                         value = locationNote,
                         onValueChange = { locationNote = it },
                         label = { Text("লোকেশন / নোট (ঐচ্ছিক)") },
-                        placeholder = { Text("উদাঃ কারওয়ান বাজার পয়েন্ট") },
+                        placeholder = { Text("আপনার বর্তমান এলাকা / নোট লিখুন") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     OutlinedButton(
                         onClick = {
-                            if (hasCameraPermission) {
-                                takePictureLauncher.launch(null)
-                            } else {
-                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            try {
+                                if (hasCameraPermission) {
+                                    takePictureLauncher.launch(null)
+                                } else {
+                                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                                }
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "ক্যামেরা খোলা সম্ভব হয়নি", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -2081,10 +2123,14 @@ private fun CameraVerificationDialog(
 
                     Button(
                         onClick = {
-                            if (hasCameraPermission) {
-                                takePictureLauncher.launch(null)
-                            } else {
-                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            try {
+                                if (hasCameraPermission) {
+                                    takePictureLauncher.launch(null)
+                                } else {
+                                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                                }
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "ক্যামেরা খোলা সম্ভব হয়নি", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

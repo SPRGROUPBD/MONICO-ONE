@@ -1,5 +1,6 @@
 package com.example.utils
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -15,12 +16,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URLDecoder
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 object PdfUtils {
+
+    private const val MAX_PDF_DOWNLOAD_BYTES = 25L * 1024L * 1024L
+    private const val MAX_PDF_UPLOAD_BYTES = 18L * 1024L * 1024L
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -67,16 +72,30 @@ object PdfUtils {
         return false
     }
 
+    private fun readStreamCapped(inputStream: InputStream, maxBytes: Long): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     suspend fun readPdfUriToBase64(context: Context, uri: Uri): Pair<String, Long>? = withContext(Dispatchers.IO) {
         try {
-            val inputStream = context.contentResolver.openInputStream(uri) ?: return@withContext null
-            val bytes = inputStream.readBytes()
-            inputStream.close()
+            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                readStreamCapped(stream, MAX_PDF_UPLOAD_BYTES)
+            } ?: return@withContext null
             if (bytes.isEmpty()) return@withContext null
             val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
             "data:application/pdf;base64,$base64" to bytes.size.toLong()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             null
         }
     }
@@ -121,10 +140,10 @@ object PdfUtils {
 
                 val bytes = try {
                     Base64.decode(base64Part, Base64.DEFAULT)
-                } catch (e: Exception) {
+                } catch (_: Throwable) {
                     try {
                         Base64.decode(base64Part, Base64.NO_WRAP)
-                    } catch (e2: Exception) {
+                    } catch (_: Throwable) {
                         null
                     }
                 }
@@ -138,7 +157,6 @@ object PdfUtils {
             // 2. Direct HTTP or HTTPS URL
             if (s.startsWith("http://", ignoreCase = true) || s.startsWith("https://", ignoreCase = true)) {
                 var targetUrl = s
-                // Google Drive direct download link transformation
                 if (s.contains("drive.google.com/file/d/")) {
                     val fileId = s.substringAfter("/file/d/").substringBefore("/")
                     targetUrl = "https://drive.google.com/uc?export=download&id=$fileId&confirm=t"
@@ -155,33 +173,34 @@ object PdfUtils {
                     .header("Accept", "application/pdf,application/octet-stream,*/*")
                     .build()
 
-                val res = httpClient.newCall(req).execute()
-                val body = res.body ?: return@withContext null
-                val bytes = body.bytes()
+                val bytes = httpClient.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val body = res.body ?: return@use null
+                    body.byteStream().use { stream -> readStreamCapped(stream, MAX_PDF_DOWNLOAD_BYTES) }
+                }
 
-                if (bytes.isNotEmpty()) {
-                    // Check if bytes are a PDF (Magic bytes "%PDF-")
+                if (bytes != null && bytes.isNotEmpty()) {
                     if (bytes.size >= 4 && bytes[0] == 0x25.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x44.toByte() && bytes[3] == 0x46.toByte()) {
                         FileOutputStream(outputFile).use { it.write(bytes) }
                         return@withContext outputFile
                     }
 
-                    // If not starting at offset 0, search for %PDF within the first 1024 bytes (e.g. BOM or leading spaces)
                     val pdfHeaderIndex = findPdfHeader(bytes)
                     if (pdfHeaderIndex >= 0) {
                         FileOutputStream(outputFile).use { it.write(bytes, pdfHeaderIndex, bytes.size - pdfHeaderIndex) }
                         return@withContext outputFile
                     }
 
-                    // Check if Google Drive returned a confirmation HTML page
                     val contentString = String(bytes.take(2048).toByteArray(), Charsets.UTF_8)
                     if (contentString.contains("drive.google.com") && contentString.contains("confirm=")) {
                         val confirmToken = contentString.substringAfter("confirm=").substringBefore("&").substringBefore("\"")
                         if (confirmToken.isNotBlank()) {
                             val retryUrl = "$targetUrl&confirm=$confirmToken"
                             val retryReq = Request.Builder().url(retryUrl).build()
-                            val retryRes = httpClient.newCall(retryReq).execute()
-                            val retryBytes = retryRes.body?.bytes()
+                            val retryBytes = httpClient.newCall(retryReq).execute().use { retryRes ->
+                                if (!retryRes.isSuccessful) return@use null
+                                retryRes.body?.byteStream()?.use { stream -> readStreamCapped(stream, MAX_PDF_DOWNLOAD_BYTES) }
+                            }
                             if (retryBytes != null && retryBytes.isNotEmpty()) {
                                 FileOutputStream(outputFile).use { it.write(retryBytes) }
                                 return@withContext outputFile
@@ -189,7 +208,6 @@ object PdfUtils {
                         }
                     }
 
-                    // Fallback: write anyway and let PdfRenderer attempt parsing
                     FileOutputStream(outputFile).use { it.write(bytes) }
                     return@withContext outputFile
                 }
@@ -202,7 +220,7 @@ object PdfUtils {
                 if (f.exists() && f.canRead() && f.length() > 0) {
                     if (isValidPdfFile(f)) return@withContext f
                     if (f.name.endsWith(".dat")) {
-                        val text = try { f.readText() } catch (_: Exception) { "" }
+                        val text = try { f.readText() } catch (_: Throwable) { "" }
                         if (text.isNotBlank()) return@withContext preparePdfFile(context, text)
                     }
                 }
@@ -211,12 +229,25 @@ object PdfUtils {
             // 4. Content URI
             if (s.startsWith("content://")) {
                 val uri = Uri.parse(s)
-                val inputStream = context.contentResolver.openInputStream(uri) ?: return@withContext null
-                FileOutputStream(outputFile).use { out ->
-                    inputStream.copyTo(out)
+                val copied = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    FileOutputStream(outputFile).use { out ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = inputStream.read(buffer)
+                            if (read == -1) break
+                            total += read
+                            if (total > MAX_PDF_DOWNLOAD_BYTES) return@use false
+                            out.write(buffer, 0, read)
+                        }
+                        true
+                    }
+                } ?: false
+                if (copied && outputFile.exists() && outputFile.length() > 0) {
+                    return@withContext outputFile
+                } else {
+                    outputFile.delete()
                 }
-                inputStream.close()
-                return@withContext outputFile
             }
 
             // 5. Direct Local File path
@@ -224,15 +255,15 @@ object PdfUtils {
             if (directFile.exists() && directFile.canRead() && directFile.length() > 0) {
                 if (isValidPdfFile(directFile)) return@withContext directFile
                 if (directFile.name.endsWith(".dat")) {
-                    val text = try { directFile.readText() } catch (_: Exception) { "" }
+                    val text = try { directFile.readText() } catch (_: Throwable) { "" }
                     if (text.isNotBlank()) return@withContext preparePdfFile(context, text)
                 }
                 return@withContext directFile
             }
 
             null
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             null
         }
     }
@@ -258,7 +289,7 @@ object PdfUtils {
                     renderer.pageCount > 0
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -273,36 +304,50 @@ object PdfUtils {
         var pfd: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
         try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val runtime = Runtime.getRuntime()
+            val maxHeapMb = runtime.maxMemory() / (1024L * 1024L)
+            val isLowRam = (am?.isLowRamDevice == true) || maxHeapMb <= 256L
+            val targetWidth = if (isLowRam) 720 else 960
+            val maxAllowedPages = if (isLowRam) minOf(maxPages, 20) else maxPages
+
             pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
             renderer = PdfRenderer(pfd)
-            val pageCount = minOf(renderer.pageCount, maxPages)
+            val pageCount = minOf(renderer.pageCount, maxAllowedPages)
 
             for (i in 0 until pageCount) {
-                try {
-                    val page = renderer.openPage(i)
-                    // High-quality rendering: target width ~ 1080px to ensure crystal sharp text on mobile
-                    val targetWidth = 1080
-                    val scaleRatio = targetWidth.toFloat() / page.width.toFloat()
-                    val targetHeight = (page.height * scaleRatio).toInt().coerceIn(300, 3200)
+                val usedMemory = runtime.totalMemory() - runtime.freeMemory()
+                if (usedMemory > (runtime.maxMemory() * 0.72).toLong() && bitmaps.isNotEmpty()) {
+                    break
+                }
 
-                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                var page: PdfRenderer.Page? = null
+                try {
+                    page = renderer.openPage(i)
+                    if (page.width <= 0 || page.height <= 0) continue
+
+                    val scaleRatio = targetWidth.toFloat() / page.width.toFloat()
+                    val targetHeight = (page.height * scaleRatio).toInt().coerceIn(240, 2400)
+
+                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565)
                     val canvas = Canvas(bitmap)
                     canvas.drawColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
                     bitmaps.add(bitmap)
                 } catch (oom: OutOfMemoryError) {
                     oom.printStackTrace()
                     break
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                } catch (t: Throwable) {
+                    t.printStackTrace()
+                } finally {
+                    try { page?.close() } catch (_: Throwable) {}
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
         } finally {
-            try { renderer?.close() } catch (ignored: Exception) {}
-            try { pfd?.close() } catch (ignored: Exception) {}
+            try { renderer?.close() } catch (_: Throwable) {}
+            try { pfd?.close() } catch (_: Throwable) {}
         }
         bitmaps
     }
@@ -318,10 +363,13 @@ object PdfUtils {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                val chooser = Intent.createChooser(intent, "PDF ডকুমেন্টটি খুলুন").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 withContext(Dispatchers.Main) {
                     try {
-                        context.startActivity(Intent.createChooser(intent, "PDF ডকুমেন্টটি খুলুন"))
-                    } catch (e: Exception) {
+                        context.startActivity(chooser)
+                    } catch (_: Throwable) {
                         Toast.makeText(context, "ডিভাইসে কোনো PDF রিডার অ্যাপ পাওয়া যায়নি", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -333,7 +381,7 @@ object PdfUtils {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         context.startActivity(intent)
-                    } catch (e: Exception) {
+                    } catch (_: Throwable) {
                         Toast.makeText(context, "ব্রাউজারে লিংকটি খোলা সম্ভব হচ্ছে না", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -344,12 +392,13 @@ object PdfUtils {
                 }
                 false
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "PDF খুলতে সমস্যা হয়েছে: ${e.localizedMessage ?: "ত্রুটি"}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "PDF খুলতে সমস্যা হয়েছে: ${t.localizedMessage ?: "ত্রুটি"}", Toast.LENGTH_SHORT).show()
             }
             false
         }
     }
 }
+

@@ -32,9 +32,9 @@ class NotificationSyncWorker(
             }
 
             Result.success()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Result.retry()
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            if (runAttemptCount >= 3) Result.failure() else Result.retry()
         }
     }
 }

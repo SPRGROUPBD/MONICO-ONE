@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,7 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -406,9 +407,13 @@ fun AdminPanelScreen(
             onDismiss = { showMenuDialog = false },
             onSave = { updatedItem ->
                 scope.launch {
-                    repository.saveMenuItem(updatedItem)
-                    snackbarHostState.showSnackbar(if (editingMenuItem == null) "নতুন ফাইল যোগ করা হয়েছে।" else "ফাইল আপডেট করা হয়েছে।")
-                    showMenuDialog = false
+                    val ok = repository.saveMenuItem(updatedItem)
+                    if (ok) {
+                        snackbarHostState.showSnackbar(if (editingMenuItem == null) "নতুন ফাইল যোগ করা হয়েছে।" else "ফাইল আপডেট করা হয়েছে।")
+                        showMenuDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("ফাইল সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -421,9 +426,13 @@ fun AdminPanelScreen(
             onDismiss = { showSidebarDialog = false },
             onSave = { updatedItem ->
                 scope.launch {
-                    repository.saveSidebarMenu(updatedItem)
-                    snackbarHostState.showSnackbar("সাইডবার মেনু সংরক্ষিত হয়েছে।")
-                    showSidebarDialog = false
+                    val ok = repository.saveSidebarMenu(updatedItem)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("সাইডবার মেনু সংরক্ষিত হয়েছে।")
+                        showSidebarDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("সাইডবার সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -436,9 +445,13 @@ fun AdminPanelScreen(
             onDismiss = { showSliderDialog = false },
             onSave = { updatedItem ->
                 scope.launch {
-                    repository.saveSlider(updatedItem)
-                    snackbarHostState.showSnackbar("স্লাইডার সংরক্ষিত হয়েছে।")
-                    showSliderDialog = false
+                    val ok = repository.saveSlider(updatedItem)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("স্লাইডার সংরক্ষিত হয়েছে।")
+                        showSliderDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("স্লাইডার সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -451,9 +464,13 @@ fun AdminPanelScreen(
             onDismiss = { showNoticeDialog = false },
             onSave = { text, id ->
                 scope.launch {
-                    repository.saveNotice(text, id)
-                    snackbarHostState.showSnackbar("নোটিশ সংরক্ষিত হয়েছে।")
-                    showNoticeDialog = false
+                    val ok = repository.saveNotice(text, id)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("নোটিশ সংরক্ষিত হয়েছে।")
+                        showNoticeDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("নোটিশ সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -466,9 +483,13 @@ fun AdminPanelScreen(
             onDismiss = { showPopupDialog = false },
             onSave = { updatedItem ->
                 scope.launch {
-                    repository.savePopup(updatedItem)
-                    snackbarHostState.showSnackbar("পপআপ নোটিশ সংরক্ষিত হয়েছে।")
-                    showPopupDialog = false
+                    val ok = repository.savePopup(updatedItem)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("পপআপ নোটিশ সংরক্ষিত হয়েছে।")
+                        showPopupDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("পপআপ সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -482,9 +503,13 @@ fun AdminPanelScreen(
             onDismiss = { showCardDialog = false },
             onSave = { path, updatedCard ->
                 scope.launch {
-                    repository.saveCard(path, updatedCard)
-                    snackbarHostState.showSnackbar("কার্ড সংরক্ষিত হয়েছে।")
-                    showCardDialog = false
+                    val ok = repository.saveCard(path, updatedCard)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("কার্ড সংরক্ষিত হয়েছে।")
+                        showCardDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("কার্ড সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -497,9 +522,13 @@ fun AdminPanelScreen(
             onDismiss = { showUserDialog = false },
             onSave = { updatedUser ->
                 scope.launch {
-                    repository.saveUser(updatedUser)
-                    snackbarHostState.showSnackbar("ইউজার সংরক্ষিত হয়েছে।")
-                    showUserDialog = false
+                    val ok = repository.saveUser(updatedUser)
+                    if (ok) {
+                        snackbarHostState.showSnackbar("ইউজার সংরক্ষিত হয়েছে।")
+                        showUserDialog = false
+                    } else {
+                        snackbarHostState.showSnackbar("ইউজার সংরক্ষণ ব্যর্থ হয়েছে।")
+                    }
                 }
             }
         )
@@ -596,10 +625,17 @@ private fun MenuEditDialog(
         "DIC" to "DIC Only"
     )
 
-    var selectedGrid by remember { mutableStateOf(item?.group?.ifBlank { initialGrid } ?: initialGrid) }
+    val currentMonthDefault = remember {
+        SimpleDateFormat("MMMM", Locale.ENGLISH).format(Date())
+    }
+    val currentDateDefault = remember {
+        SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+    }
+
+    var selectedGrid by remember(item, initialGrid) { mutableStateOf(item?.group?.ifBlank { initialGrid } ?: initialGrid) }
     var gridMenuOpen by remember { mutableStateOf(false) }
 
-    var selectedMonth by remember { mutableStateOf(item?.month?.ifBlank { "March" } ?: "March") }
+    var selectedMonth by remember(item) { mutableStateOf(item?.month?.ifBlank { currentMonthDefault } ?: currentMonthDefault) }
     var monthMenuOpen by remember { mutableStateOf(false) }
 
     val initialRoleSet = remember(item) {
@@ -616,15 +652,15 @@ private fun MenuEditDialog(
             }
         }
     }
-    var selectedRoleSet by remember { mutableStateOf(initialRoleSet) }
+    var selectedRoleSet by remember(item) { mutableStateOf(initialRoleSet) }
 
-    var title by remember { mutableStateOf(item?.title ?: "") }
-    var dateStr by remember { mutableStateOf(item?.date?.ifBlank { "2026-03-25" } ?: "2026-03-25") }
-    var icon by remember { mutableStateOf(item?.icon ?: "fa-folder") }
-    var isPinned by remember { mutableStateOf(item?.isPinned ?: false) }
+    var title by remember(item) { mutableStateOf(item?.title ?: "") }
+    var dateStr by remember(item) { mutableStateOf(item?.date?.ifBlank { currentDateDefault } ?: currentDateDefault) }
+    var icon by remember(item) { mutableStateOf(item?.icon ?: "fa-folder") }
+    var isPinned by remember(item) { mutableStateOf(item?.isPinned ?: false) }
 
     // External URL (clean, only if not base64 and not local file)
-    var externalUrl by remember {
+    var externalUrl by remember(item) {
         mutableStateOf(
             if (item?.url?.startsWith("data:") == true || item?.url?.startsWith("file:") == true) ""
             else item?.url ?: ""
@@ -632,19 +668,20 @@ private fun MenuEditDialog(
     }
 
     // Attached PDF data (from device or existing item)
-    var attachedPdfData by remember {
+    var attachedPdfData by remember(item) {
         mutableStateOf(if (item?.url?.let { PdfUtils.isPdf(it) } == true) item.url else "")
     }
-    var attachedPdfName by remember {
+    var attachedPdfName by remember(item) {
         mutableStateOf(if (attachedPdfData.isNotBlank()) "সংযুক্ত PDF ডকুমেন্ট" else "")
     }
 
     // Device Images (up to 5)
-    var deviceImages by remember {
+    var deviceImages by remember(item) {
         mutableStateOf(item?.images?.filter { it.isNotBlank() && !PdfUtils.isPdf(it) } ?: emptyList())
     }
 
     var isProcessingFile by remember { mutableStateOf(false) }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     // Launchers
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -653,13 +690,18 @@ private fun MenuEditDialog(
         if (uris.isNotEmpty()) {
             scope.launch {
                 isProcessingFile = true
-                val newImgs = mutableListOf<String>()
-                uris.take(5).forEach { uri ->
-                    val b64 = ImageUtils.uriToBase64(context, uri)
-                    if (b64 != null) newImgs.add(b64)
+                try {
+                    val newImgs = mutableListOf<String>()
+                    uris.take(5).forEach { uri ->
+                        val b64 = ImageUtils.uriToBase64(context, uri)
+                        if (b64 != null) newImgs.add(b64)
+                    }
+                    deviceImages = (deviceImages + newImgs).take(5)
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessingFile = false
                 }
-                deviceImages = (deviceImages + newImgs).take(5)
-                isProcessingFile = false
             }
         }
     }
@@ -670,13 +712,20 @@ private fun MenuEditDialog(
         uri?.let {
             scope.launch {
                 isProcessingFile = true
-                val res = PdfUtils.readPdfUriToBase64(context, it)
-                if (res != null) {
-                    attachedPdfData = res.first
-                    val kb = res.second / 1024
-                    attachedPdfName = "ডিভাইস থেকে PDF ($kb KB)"
+                try {
+                    val res = PdfUtils.readPdfUriToBase64(context, it)
+                    if (res != null) {
+                        attachedPdfData = res.first
+                        val kb = res.second / 1024
+                        attachedPdfName = "ডিভাইস থেকে PDF ($kb KB)"
+                    } else {
+                        Toast.makeText(context, "PDF ফাইলটি পড়া যায়নি বা সাইজ অনেক বড়", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "PDF প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessingFile = false
                 }
-                isProcessingFile = false
             }
         }
     }
@@ -734,7 +783,7 @@ private fun MenuEditDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("ফাইলের নাম / শিরোনাম") },
-                    placeholder = { Text("যেমন: মার্চ ২০২৬ ফ্ল্যাট বোনাস শিট") },
+                    placeholder = { Text("ফাইলের নাম লিখুন") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -790,7 +839,7 @@ private fun MenuEditDialog(
                     OutlinedTextField(
                         value = dateStr,
                         onValueChange = { dateStr = it },
-                        label = { Text("তারিখ (যেমন: 2026-03-25)") },
+                        label = { Text("তারিখ (yyyy-MM-dd)") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -821,7 +870,13 @@ private fun MenuEditDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Button(
-                                    onClick = { pdfPickerLauncher.launch("application/pdf") },
+                                    onClick = {
+                                        try {
+                                            pdfPickerLauncher.launch("application/pdf")
+                                        } catch (_: Throwable) {
+                                            Toast.makeText(context, "PDF নির্বাচক খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
                                     colors = ButtonDefaults.buttonColors(containerColor = MonicoRed),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -930,10 +985,10 @@ private fun MenuEditDialog(
                             if (deviceImages.isNotEmpty()) {
                                 Text("সংযুক্ত ছবির লিংকসমূহ (${deviceImages.size}টি):", fontSize = 10.sp, color = MonicoGreen, fontWeight = FontWeight.Bold)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(deviceImages) { imgUrl ->
+                                    itemsIndexed(deviceImages, key = { idx, _ -> "devimg_$idx" }) { _, imgUrl ->
                                         Box(modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp))) {
                                             AsyncImage(
-                                                model = ImageUtils.resolveImageModel(imgUrl),
+                                                model = ImageUtils.rememberCoilImageRequest(imgUrl, maxSizePx = 240),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -1076,8 +1131,11 @@ private fun MenuEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isProcessingFile && !isSaving && title.isNotBlank(),
                 onClick = {
-                    if (title.isNotBlank()) {
+                    val trimmedTitle = title.trim()
+                    if (trimmedTitle.isNotBlank() && !isSaving) {
+                        isSaving = true
                         // Compute final URL: prioritize attached device PDF if uploaded, then external URL, then device images
                         val finalUrl = when {
                             attachedPdfData.isNotBlank() -> attachedPdfData.trim()
@@ -1097,7 +1155,7 @@ private fun MenuEditDialog(
                         onSave(
                             MenuItem(
                                 id = item?.id ?: "",
-                                title = title,
+                                title = trimmedTitle,
                                 group = selectedGrid,
                                 icon = finalIcon,
                                 url = finalUrl,
@@ -1129,11 +1187,12 @@ private fun SidebarEditDialog(
     onDismiss: () -> Unit,
     onSave: (SidebarMenuItem) -> Unit
 ) {
-    var name by remember { mutableStateOf(item?.name ?: "") }
-    var url by remember { mutableStateOf(item?.url ?: "https://") }
-    var icon by remember { mutableStateOf(item?.icon ?: "fa-globe") }
-    var allowedRole by remember { mutableStateOf(item?.allowedRole ?: "SUPER_ADMIN,DIC") }
-    var status by remember { mutableStateOf(item?.status ?: "active") }
+    var name by remember(item) { mutableStateOf(item?.name ?: "") }
+    var url by remember(item) { mutableStateOf(item?.url ?: "https://") }
+    var icon by remember(item) { mutableStateOf(item?.icon ?: "fa-globe") }
+    var allowedRole by remember(item) { mutableStateOf(item?.allowedRole ?: "SUPER_ADMIN,DIC") }
+    var status by remember(item) { mutableStateOf(item?.status ?: "active") }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1176,15 +1235,17 @@ private fun SidebarEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving && name.isNotBlank() && url.isNotBlank(),
                 onClick = {
-                    if (name.isNotBlank() && url.isNotBlank()) {
+                    if (name.isNotBlank() && url.isNotBlank() && !isSaving) {
+                        isSaving = true
                         onSave(
                             SidebarMenuItem(
                                 id = item?.id ?: "",
-                                name = name,
-                                url = url,
-                                icon = icon,
-                                allowedRole = allowedRole,
+                                name = name.trim(),
+                                url = url.trim(),
+                                icon = icon.trim(),
+                                allowedRole = allowedRole.trim(),
                                 status = status
                             )
                         )
@@ -1206,9 +1267,10 @@ private fun SliderEditDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(item?.title ?: "") }
-    var image by remember { mutableStateOf(item?.image ?: "") }
+    var title by remember(item) { mutableStateOf(item?.title ?: "") }
+    var image by remember(item) { mutableStateOf(item?.image ?: "") }
     var isProcessing by remember { mutableStateOf(false) }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     val sliderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1216,9 +1278,14 @@ private fun SliderEditDialog(
         uri?.let {
             scope.launch {
                 isProcessing = true
-                val base64 = ImageUtils.uriToBase64(context, it)
-                if (base64 != null) image = base64
-                isProcessing = false
+                try {
+                    val base64 = ImageUtils.uriToBase64(context, it)
+                    if (base64 != null) image = base64
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessing = false
+                }
             }
         }
     }
@@ -1249,7 +1316,7 @@ private fun SliderEditDialog(
                 if (image.isNotBlank()) {
                     Box(modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp))) {
                         AsyncImage(
-                            model = ImageUtils.resolveImageModel(image),
+                            model = ImageUtils.rememberCoilImageRequest(image, maxSizePx = 640),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1260,9 +1327,11 @@ private fun SliderEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isProcessing && !isSaving && title.isNotBlank() && image.isNotBlank(),
                 onClick = {
-                    if (title.isNotBlank() && image.isNotBlank()) {
-                        onSave(SliderItem(id = item?.id ?: "", title = title, image = image))
+                    if (title.isNotBlank() && image.isNotBlank() && !isSaving) {
+                        isSaving = true
+                        onSave(SliderItem(id = item?.id ?: "", title = title.trim(), image = image.trim()))
                     }
                 }
             ) { Text(if (item == null) "যোগ করুন" else "আপডেট করুন") }
@@ -1279,7 +1348,8 @@ private fun NoticeEditDialog(
     onDismiss: () -> Unit,
     onSave: (text: String, id: String) -> Unit
 ) {
-    var noticeText by remember { mutableStateOf(item?.text ?: "") }
+    var noticeText by remember(item) { mutableStateOf(item?.text ?: "") }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1295,9 +1365,11 @@ private fun NoticeEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving && noticeText.isNotBlank(),
                 onClick = {
-                    if (noticeText.isNotBlank()) {
-                        onSave(noticeText, item?.id ?: "")
+                    if (noticeText.isNotBlank() && !isSaving) {
+                        isSaving = true
+                        onSave(noticeText.trim(), item?.id ?: "")
                     }
                 }
             ) { Text(if (item == null) "যোগ করুন" else "আপডেট করুন") }
@@ -1316,12 +1388,13 @@ private fun PopupEditDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(item?.title ?: "") }
-    var body by remember { mutableStateOf(item?.body ?: "") }
-    var type by remember { mutableStateOf(item?.type ?: "general") }
-    var status by remember { mutableStateOf(item?.status ?: "active") }
-    var image by remember { mutableStateOf(item?.image ?: "") }
+    var title by remember(item) { mutableStateOf(item?.title ?: "") }
+    var body by remember(item) { mutableStateOf(item?.body ?: "") }
+    var type by remember(item) { mutableStateOf(item?.type ?: "general") }
+    var status by remember(item) { mutableStateOf(item?.status ?: "active") }
+    var image by remember(item) { mutableStateOf(item?.image ?: "") }
     var isProcessing by remember { mutableStateOf(false) }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     val popupPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1329,9 +1402,14 @@ private fun PopupEditDialog(
         uri?.let {
             scope.launch {
                 isProcessing = true
-                val base64 = ImageUtils.uriToBase64(context, it)
-                if (base64 != null) image = base64
-                isProcessing = false
+                try {
+                    val base64 = ImageUtils.uriToBase64(context, it)
+                    if (base64 != null) image = base64
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessing = false
+                }
             }
         }
     }
@@ -1423,7 +1501,7 @@ private fun PopupEditDialog(
                 if (image.isNotBlank()) {
                     Box(modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp))) {
                         AsyncImage(
-                            model = ImageUtils.resolveImageModel(image),
+                            model = ImageUtils.rememberCoilImageRequest(image, maxSizePx = 640),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -1440,16 +1518,18 @@ private fun PopupEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isProcessing && !isSaving && title.isNotBlank(),
                 onClick = {
-                    if (title.isNotBlank()) {
+                    if (title.isNotBlank() && !isSaving) {
+                        isSaving = true
                         onSave(
                             PopupNotice(
                                 id = item?.id ?: "",
-                                title = title,
-                                body = body,
+                                title = title.trim(),
+                                body = body.trim(),
                                 status = status,
                                 type = type,
-                                image = image
+                                image = image.trim()
                             )
                         )
                     }
@@ -1472,7 +1552,7 @@ private fun CardEditDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var cardPath by remember { mutableStateOf(initialPath) }
+    var cardPath by remember(initialPath, item) { mutableStateOf(initialPath) }
     val cardPathOptions = listOf(
         "product_launch_cards" to "নতুন পণ্য (New Product Launch)",
         "product_training_cards" to "প্রোডাক্ট ট্রেনিং (Product Training)",
@@ -1480,12 +1560,13 @@ private fun CardEditDialog(
     )
     var cardPathMenuOpen by remember { mutableStateOf(false) }
 
-    var cardTitle by remember { mutableStateOf(item?.title ?: "") }
-    var cardUrl by remember { mutableStateOf(item?.url ?: "") }
-    var cardImages by remember {
+    var cardTitle by remember(item) { mutableStateOf(item?.title ?: "") }
+    var cardUrl by remember(item) { mutableStateOf(item?.url ?: "") }
+    var cardImages by remember(item) {
         mutableStateOf(item?.images?.filter { it.isNotBlank() } ?: if (item?.image.isNullOrBlank()) emptyList() else listOf(item!!.image))
     }
     var isProcessing by remember { mutableStateOf(false) }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     val cardPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -1493,13 +1574,18 @@ private fun CardEditDialog(
         if (uris.isNotEmpty()) {
             scope.launch {
                 isProcessing = true
-                val newImgs = mutableListOf<String>()
-                uris.take(5).forEach { uri ->
-                    val b64 = ImageUtils.uriToBase64(context, uri)
-                    if (b64 != null) newImgs.add(b64)
+                try {
+                    val newImgs = mutableListOf<String>()
+                    uris.take(5).forEach { uri ->
+                        val b64 = ImageUtils.uriToBase64(context, uri)
+                        if (b64 != null) newImgs.add(b64)
+                    }
+                    cardImages = (cardImages + newImgs).take(5)
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessing = false
                 }
-                cardImages = (cardImages + newImgs).take(5)
-                isProcessing = false
             }
         }
     }
@@ -1510,12 +1596,19 @@ private fun CardEditDialog(
         uri?.let {
             scope.launch {
                 isProcessing = true
-                val res = PdfUtils.readPdfUriToBase64(context, it)
-                if (res != null) {
-                    cardImages = listOf(res.first)
-                    cardUrl = res.first
+                try {
+                    val res = PdfUtils.readPdfUriToBase64(context, it)
+                    if (res != null) {
+                        cardImages = listOf(res.first)
+                        cardUrl = res.first
+                    } else {
+                        Toast.makeText(context, "PDF ফাইলটি পড়া যায়নি বা সাইজ অনেক বড়", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "PDF প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessing = false
                 }
-                isProcessing = false
             }
         }
     }
@@ -1562,7 +1655,7 @@ private fun CardEditDialog(
                     value = cardTitle,
                     onValueChange = { cardTitle = it },
                     label = { Text("কার্ডের নাম / প্রোডাক্ট নাম *") },
-                    placeholder = { Text("উদাঃ টার্গেট শিট মার্চ ২০২৬") },
+                    placeholder = { Text("কার্ডের নাম লিখুন") },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1573,7 +1666,13 @@ private fun CardEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { cardPhotoPicker.launch("image/*") },
+                        onClick = {
+                            try {
+                                cardPhotoPicker.launch("image/*")
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "ছবি নির্বাচক খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
@@ -1584,7 +1683,13 @@ private fun CardEditDialog(
                     }
 
                     OutlinedButton(
-                        onClick = { cardPdfPicker.launch("application/pdf") },
+                        onClick = {
+                            try {
+                                cardPdfPicker.launch("application/pdf")
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "PDF নির্বাচক খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
@@ -1649,7 +1754,7 @@ private fun CardEditDialog(
                 if (cardImages.isNotEmpty()) {
                     Text("সংযুক্ত ফাইল / পেজ (${cardImages.size}টি):", fontSize = 10.sp, color = MonicoGreen, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(cardImages) { itemData ->
+                        itemsIndexed(cardImages, key = { idx, _ -> "cardimg_$idx" }) { _, itemData ->
                             Box(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp))) {
                                 if (PdfUtils.isPdf(itemData) || itemData.endsWith(".pdf", ignoreCase = true)) {
                                     Surface(
@@ -1667,7 +1772,7 @@ private fun CardEditDialog(
                                     }
                                 } else {
                                     AsyncImage(
-                                        model = ImageUtils.resolveImageModel(itemData),
+                                        model = ImageUtils.rememberCoilImageRequest(itemData, maxSizePx = 240),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -1699,7 +1804,8 @@ private fun CardEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (cardTitle.isNotBlank()) {
+                    if (cardTitle.isNotBlank() && !isSaving) {
+                        isSaving = true
                         val firstImg = cardImages.firstOrNull() ?: ""
                         val finalUrl = when {
                             cardUrl.isNotBlank() -> cardUrl.trim()
@@ -1718,7 +1824,7 @@ private fun CardEditDialog(
                         )
                     }
                 },
-                enabled = !isProcessing && cardTitle.isNotBlank()
+                enabled = !isProcessing && !isSaving && cardTitle.isNotBlank()
             ) { Text(if (item == null) "যোগ করুন" else "আপডেট করুন") }
         },
         dismissButton = {
@@ -1739,12 +1845,13 @@ private fun UserEditDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var empId by remember { mutableStateOf(item?.employeeId ?: "") }
-    var fullName by remember { mutableStateOf(item?.fullName ?: "") }
-    var password by remember { mutableStateOf(item?.password ?: "") }
-    var role by remember { mutableStateOf(item?.role ?: "MPO") }
-    var profilePic by remember { mutableStateOf(item?.profilePic ?: "") }
+    var empId by remember(item) { mutableStateOf(item?.employeeId ?: "") }
+    var fullName by remember(item) { mutableStateOf(item?.fullName ?: "") }
+    var password by remember(item) { mutableStateOf(item?.password ?: "") }
+    var role by remember(item) { mutableStateOf(item?.role ?: "MPO") }
+    var profilePic by remember(item) { mutableStateOf(item?.profilePic ?: "") }
     var isProcessing by remember { mutableStateOf(false) }
+    var isSaving by remember(item) { mutableStateOf(false) }
 
     val userPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1752,9 +1859,14 @@ private fun UserEditDialog(
         uri?.let {
             scope.launch {
                 isProcessing = true
-                val base64 = ImageUtils.uriToBase64(context, it, maxWidth = 400, quality = 60)
-                if (base64 != null) profilePic = base64
-                isProcessing = false
+                try {
+                    val base64 = ImageUtils.uriToBase64(context, it, maxWidth = 400, quality = 60)
+                    if (base64 != null) profilePic = base64
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "ছবি প্রসেস করতে সমস্যা হয়েছে", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isProcessing = false
+                }
             }
         }
     }
@@ -1767,7 +1879,7 @@ private fun UserEditDialog(
                 OutlinedTextField(
                     value = empId,
                     onValueChange = { empId = it.uppercase() },
-                    label = { Text("এমপ্লয়ি আইডি (যেমন: MPO-02)") },
+                    label = { Text("এমপ্লয়ি আইডি (Employee ID)") },
                     enabled = (item == null),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1822,7 +1934,13 @@ private fun UserEditDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
-                        onClick = { userPhotoPicker.launch("image/*") },
+                        onClick = {
+                            try {
+                                userPhotoPicker.launch("image/*")
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "গ্যালারি খোলা যায়নি", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MonicoGreen),
                         modifier = Modifier.weight(1f)
@@ -1854,7 +1972,7 @@ private fun UserEditDialog(
                     ) {
                         Box(modifier = Modifier.size(60.dp).clip(CircleShape).border(2.dp, MonicoGreen, CircleShape)) {
                             AsyncImage(
-                                model = ImageUtils.resolveImageModel(profilePic),
+                                model = ImageUtils.rememberCoilImageRequest(profilePic, maxSizePx = 240),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -1871,15 +1989,17 @@ private fun UserEditDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isProcessing && !isSaving && empId.isNotBlank() && fullName.isNotBlank() && password.isNotBlank(),
                 onClick = {
-                    if (empId.isNotBlank() && fullName.isNotBlank() && password.isNotBlank()) {
+                    if (empId.isNotBlank() && fullName.isNotBlank() && password.isNotBlank() && !isSaving) {
+                        isSaving = true
                         onSave(
                             User(
-                                employeeId = empId,
-                                fullName = fullName,
+                                employeeId = empId.trim(),
+                                fullName = fullName.trim(),
                                 password = password,
-                                role = role,
-                                profilePic = profilePic
+                                role = role.trim(),
+                                profilePic = profilePic.trim()
                             )
                         )
                     }
@@ -2013,7 +2133,7 @@ private fun AdminMenusTab(
                             )
                         )
                     }
-                    items(adminGridCategories) { cat ->
+                    itemsIndexed(adminGridCategories, key = { idx, cat -> "cat_${cat.id}_$idx" }) { _, cat ->
                         val count = menus.count { it.group == cat.id }
                         FilterChip(
                             selected = selectedGridFilter == cat.id,
@@ -2088,7 +2208,7 @@ private fun AdminMenusTab(
                                 }
                             }
 
-                            items(itemsInGrid, key = { it.id }) { m ->
+                            itemsIndexed(itemsInGrid, key = { idx, m -> "all_${cat.id}_${m.id}_$idx" }) { _, m ->
                                 MenuItemAdminCard(m, cat.color, onToggleStatus, onEdit, onDelete)
                             }
                         }
@@ -2100,7 +2220,7 @@ private fun AdminMenusTab(
                         item(key = "header_others") {
                             Text("অন্যান্য ফাইল (${orphanItems.size}টি):", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                         }
-                        items(orphanItems, key = { it.id }) { m ->
+                        itemsIndexed(orphanItems, key = { idx, m -> "orphan_${m.id}_$idx" }) { _, m ->
                             MenuItemAdminCard(m, Color.Gray, onToggleStatus, onEdit, onDelete)
                         }
                     }
@@ -2132,7 +2252,7 @@ private fun AdminMenusTab(
                         }
                     }
 
-                    items(filteredList, key = { it.id }) { m ->
+                    itemsIndexed(filteredList, key = { idx, m -> "filt_${m.id}_$idx" }) { _, m ->
                         MenuItemAdminCard(m, currentCat?.color ?: MonicoBlue, onToggleStatus, onEdit, onDelete)
                     }
                 }
@@ -2261,7 +2381,7 @@ private fun AdminSidebarMenusTab(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(sidebarMenus, key = { it.id }) { sm ->
+        itemsIndexed(sidebarMenus, key = { idx, sm -> "sm_${sm.id}_$idx" }) { _, sm ->
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2307,7 +2427,7 @@ private fun AdminSlidersTab(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(sliders, key = { it.id }) { s ->
+        itemsIndexed(sliders, key = { idx, s -> "sl_${s.id}_$idx" }) { _, s ->
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2325,7 +2445,7 @@ private fun AdminSlidersTab(
                     ) {
                         Box(modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp))) {
                             AsyncImage(
-                                model = ImageUtils.resolveImageModel(s.image),
+                                model = ImageUtils.rememberCoilImageRequest(s.image, maxSizePx = 240),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -2363,7 +2483,7 @@ private fun AdminNoticesTab(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(notices, key = { it.id }) { n ->
+        itemsIndexed(notices, key = { idx, n -> "nt_${n.id}_$idx" }) { _, n ->
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2451,7 +2571,7 @@ private fun AdminPopupsTab(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(popups, key = { it.id }) { p ->
+                itemsIndexed(popups, key = { idx, p -> "pp_${p.id}_$idx" }) { _, p ->
                     val isActive = p.status.equals("active", ignoreCase = true)
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -2472,7 +2592,7 @@ private fun AdminPopupsTab(
                                 if (p.image.isNotBlank()) {
                                     Box(modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp))) {
                                         AsyncImage(
-                                            model = ImageUtils.resolveImageModel(p.image),
+                                            model = ImageUtils.rememberCoilImageRequest(p.image, maxSizePx = 240),
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
@@ -2618,7 +2738,7 @@ private fun AdminCardsTab(
                 }
             }
         } else {
-            items(targets, key = { "ts_${it.id}" }) { c ->
+            itemsIndexed(targets, key = { idx, c -> "ts_${c.id}_$idx" }) { _, c ->
                 CardRowItem(c) {
                     Row {
                         IconButton(onClick = { onEdit("product_target_sheets", c) }) {
@@ -2679,7 +2799,7 @@ private fun AdminCardsTab(
                 }
             }
         } else {
-            items(products, key = { "pl_${it.id}" }) { c ->
+            itemsIndexed(products, key = { idx, c -> "pl_${c.id}_$idx" }) { _, c ->
                 CardRowItem(c) {
                     Row {
                         IconButton(onClick = { onEdit("product_launch_cards", c) }) {
@@ -2740,7 +2860,7 @@ private fun AdminCardsTab(
                 }
             }
         } else {
-            items(trainings, key = { "pt_${it.id}" }) { c ->
+            itemsIndexed(trainings, key = { idx, c -> "pt_${c.id}_$idx" }) { _, c ->
                 CardRowItem(c) {
                     Row {
                         IconButton(onClick = { onEdit("product_training_cards", c) }) {
@@ -2783,7 +2903,7 @@ private fun CardRowItem(card: ContentCard, actions: @Composable () -> Unit) {
                         }
                     } else if (preview.isNotBlank()) {
                         AsyncImage(
-                            model = ImageUtils.resolveImageModel(preview),
+                            model = ImageUtils.rememberCoilImageRequest(preview, maxSizePx = 240),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -3091,7 +3211,7 @@ private fun AdminUsersTab(
         }
 
         // 6. User Item Cards
-        items(filteredUsers, key = { it.employeeId }) { u ->
+        itemsIndexed(filteredUsers, key = { idx, u -> "usr_${u.employeeId}_$idx" }) { _, u ->
             val v = verifications.firstOrNull { it.employeeId.equals(u.employeeId, ignoreCase = true) }
             val hasSubmitted = v != null && v.status == "submitted"
             val isPending = v != null && v.status == "pending"
@@ -3115,7 +3235,7 @@ private fun AdminUsersTab(
                         Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
                             if (u.profilePic.isNotBlank()) {
                                 AsyncImage(
-                                    model = ImageUtils.resolveImageModel(u.profilePic),
+                                    model = ImageUtils.rememberCoilImageRequest(u.profilePic, maxSizePx = 200),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -3253,7 +3373,7 @@ private fun VerificationDetailDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
-                            model = ImageUtils.resolveImageModel(verification.capturedImage),
+                            model = ImageUtils.rememberCoilImageRequest(verification.capturedImage, maxSizePx = 900),
                             contentDescription = "Verification Photo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
@@ -3437,7 +3557,7 @@ private fun AdminNotificationsTab(
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(notifications, key = { it.id }) { notif ->
+                itemsIndexed(notifications, key = { idx, notif -> "adm_notif_${notif.id}_$idx" }) { _, notif ->
                     val (typeColor, typeIcon, typeLabel) = when (notif.type.lowercase()) {
                         "urgent" -> Triple(MaterialTheme.colorScheme.error, Icons.Default.Warning, "জরুরি")
                         "update" -> Triple(MonicoAmber, Icons.Default.Campaign, "আপডেট")

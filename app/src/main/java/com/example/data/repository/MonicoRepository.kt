@@ -73,8 +73,10 @@ class MonicoRepository(private val context: Context) {
     private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     init {
-        NotificationHelper.initNotificationChannel(context)
-        NotificationHelper.scheduleBackgroundSync(context)
+        try {
+            NotificationHelper.initNotificationChannel(context)
+            NotificationHelper.scheduleBackgroundSync(context)
+        } catch (_: Throwable) {}
         loadSessionFromLocal()
         loadCacheFromLocal()
         startStartupSync()
@@ -93,33 +95,71 @@ class MonicoRepository(private val context: Context) {
         repoScope.launch {
             try {
                 syncAll()
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun normalizeGroup(raw: String): String {
+        val g = raw.trim()
+        return when (g.lowercase()) {
+            "", "null" -> "grid2"
+            "grid-1", "grid_1" -> "grid1"
+            else -> g
         }
     }
 
     private fun loadSessionFromLocal() {
-        val empId = prefs.getString("user_emp_id", null)
-        if (!empId.isNullOrEmpty()) {
-            _currentUser.value = User(
-                employeeId = empId,
-                fullName = prefs.getString("user_full_name", empId) ?: empId,
-                password = prefs.getString("user_password", "") ?: "",
-                role = prefs.getString("user_role", "MPO") ?: "MPO",
-                status = "active",
-                profilePic = prefs.getString("user_pic", "") ?: ""
-            )
+        try {
+            val empId = prefs.getString("user_emp_id", null)
+            if (!empId.isNullOrEmpty()) {
+                var pic = prefs.getString("user_pic", "") ?: ""
+                if (pic.length > 4096) {
+                    // Migrate oversized inline Base64 out of SharedPreferences
+                    val cachedPicUri = saveProfilePicToFile(pic)
+                    if (cachedPicUri != null) {
+                        pic = cachedPicUri
+                        prefs.edit().putString("user_pic", cachedPicUri).apply()
+                    }
+                }
+                _currentUser.value = User(
+                    employeeId = empId,
+                    fullName = prefs.getString("user_full_name", empId) ?: empId,
+                    password = prefs.getString("user_password", "") ?: "",
+                    role = prefs.getString("user_role", "MPO") ?: "MPO",
+                    status = "active",
+                    profilePic = pic
+                )
+            }
+            _lastSyncTime.value = prefs.getString("last_sync_time", "") ?: ""
+        } catch (_: Throwable) {}
+    }
+
+    private fun saveProfilePicToFile(rawPic: String): String? {
+        return try {
+            val trimmed = rawPic.trim()
+            if (trimmed.isBlank() || trimmed.startsWith("http", ignoreCase = true) || trimmed.startsWith("file://")) {
+                return trimmed
+            }
+            val dir = File(context.filesDir, "profile_cache").apply { if (!exists()) mkdirs() }
+            val target = File(dir, "user_pic.txt")
+            target.writeText(trimmed)
+            "file://${target.absolutePath}"
+        } catch (_: Throwable) {
+            null
         }
-        _lastSyncTime.value = prefs.getString("last_sync_time", "") ?: ""
     }
 
     private fun loadCacheFromLocal() {
-        val menuJson = prefs.getString("cache_menus_meta", null)
+        val menuJson = try { prefs.getString("cache_menus_meta", null) } catch (_: Throwable) { null }
         if (!menuJson.isNullOrEmpty()) {
             try {
                 val arr = JSONArray(menuJson)
                 val list = mutableListOf<MenuItem>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val idVal = obj.optString("id").trim()
+                    val titleVal = obj.optString("title").trim()
+                    if (idVal.isBlank() || titleVal.isBlank()) continue
                     val imgArr = obj.optJSONArray("images")
                     val imgList = mutableListOf<String>()
                     if (imgArr != null) {
@@ -130,9 +170,9 @@ class MonicoRepository(private val context: Context) {
                     }
                     list.add(
                         MenuItem(
-                            id = obj.optString("id"),
-                            group = obj.optString("group"),
-                            title = obj.optString("title"),
+                            id = idVal,
+                            group = normalizeGroup(obj.optString("group", "grid2")),
+                            title = titleVal,
                             icon = obj.optString("icon"),
                             url = obj.optString("url"),
                             images = imgList,
@@ -141,25 +181,26 @@ class MonicoRepository(private val context: Context) {
                             date = obj.optString("date"),
                             color = obj.optString("color"),
                             isPinned = obj.optBoolean("isPinned"),
-                            status = obj.optString("status")
+                            status = obj.optString("status", "active")
                         )
                     )
                 }
                 if (list.isNotEmpty()) {
                     _menus.value = sortMenusDescending(list)
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (_: Throwable) {}
         } else {
             // Safe cleanup for legacy giant string in SharedPreferences
             try {
                 val legacyJson = prefs.getString("cache_menus", null)
-                if (!legacyJson.isNullOrEmpty() && legacyJson.length < 500_000) {
+                if (!legacyJson.isNullOrEmpty() && legacyJson.length < 250_000) {
                     val arr = JSONArray(legacyJson)
                     val list = mutableListOf<MenuItem>()
                     for (i in 0 until arr.length()) {
                         val obj = arr.getJSONObject(i)
+                        val idVal = obj.optString("id").trim()
+                        val titleVal = obj.optString("title").trim()
+                        if (idVal.isBlank() || titleVal.isBlank()) continue
                         val imgArr = obj.optJSONArray("images")
                         val imgList = mutableListOf<String>()
                         if (imgArr != null) {
@@ -170,9 +211,9 @@ class MonicoRepository(private val context: Context) {
                         }
                         list.add(
                             MenuItem(
-                                id = obj.optString("id"),
-                                group = obj.optString("group"),
-                                title = obj.optString("title"),
+                                id = idVal,
+                                group = normalizeGroup(obj.optString("group", "grid2")),
+                                title = titleVal,
                                 icon = obj.optString("icon"),
                                 url = obj.optString("url"),
                                 images = imgList,
@@ -181,7 +222,7 @@ class MonicoRepository(private val context: Context) {
                                 date = obj.optString("date"),
                                 color = obj.optString("color"),
                                 isPinned = obj.optBoolean("isPinned"),
-                                status = obj.optString("status")
+                                status = obj.optString("status", "active")
                             )
                         )
                     }
@@ -382,25 +423,33 @@ class MonicoRepository(private val context: Context) {
     }
 
     private fun saveUserSession(user: User) {
-        _currentUser.value = user
-        prefs.edit()
-            .putString("user_emp_id", user.employeeId)
-            .putString("user_full_name", user.fullName)
-            .putString("user_password", user.password)
-            .putString("user_role", user.role)
-            .putString("user_pic", user.profilePic)
-            .apply()
+        val cachedPic = saveProfilePicToFile(user.profilePic)
+        val safePic = cachedPic ?: if (user.profilePic.length <= 4096) user.profilePic else ""
+        val sessionUser = user.copy(profilePic = safePic)
+        _currentUser.value = sessionUser
+        try {
+            prefs.edit()
+                .putString("user_emp_id", sessionUser.employeeId)
+                .putString("user_full_name", sessionUser.fullName)
+                .putString("user_password", sessionUser.password)
+                .putString("user_role", sessionUser.role)
+                .putString("user_pic", safePic)
+                .apply()
+        } catch (_: Throwable) {}
     }
 
     fun logout() {
         _currentUser.value = null
-        prefs.edit()
-            .remove("user_emp_id")
-            .remove("user_full_name")
-            .remove("user_password")
-            .remove("user_role")
-            .remove("user_pic")
-            .apply()
+        try {
+            File(context.filesDir, "profile_cache/user_pic.txt").delete()
+            prefs.edit()
+                .remove("user_emp_id")
+                .remove("user_full_name")
+                .remove("user_password")
+                .remove("user_role")
+                .remove("user_pic")
+                .apply()
+        } catch (_: Throwable) {}
     }
 
     // High performance parallel sync
@@ -408,55 +457,58 @@ class MonicoRepository(private val context: Context) {
         _isSyncing.value = true
         try {
             coroutineScope {
-                val menusDeferred = async { service.fetchMenus() }
-                val slidersDeferred = async { service.fetchSliders() }
-                val noticesDeferred = async { service.fetchNotices() }
-                val popupsDeferred = async { service.fetchPopups() }
-                val prodDeferred = async { service.fetchCards("product_launch_cards") }
-                val trainDeferred = async { service.fetchCards("product_training_cards") }
-                val targetDeferred = async { service.fetchCards("product_target_sheets") }
-                val sideDeferred = async { service.fetchSidebarMenus() }
-                val notifDeferred = async { service.fetchNotifications() }
+                val menusDeferred = async { service.fetchMenusOrNull() }
+                val slidersDeferred = async { service.fetchSlidersOrNull() }
+                val noticesDeferred = async { service.fetchNoticesOrNull() }
+                val popupsDeferred = async { service.fetchPopupsOrNull() }
+                val prodDeferred = async { service.fetchCardsOrNull("product_launch_cards") }
+                val trainDeferred = async { service.fetchCardsOrNull("product_training_cards") }
+                val targetDeferred = async { service.fetchCardsOrNull("product_target_sheets") }
+                val sideDeferred = async { service.fetchSidebarMenusOrNull() }
+                val notifDeferred = async { service.fetchNotificationsOrNull() }
 
                 val m = menusDeferred.await()
-                if (m.isNotEmpty()) {
-                    val sortedMenus = sortMenusDescending(m)
+                if (m != null) {
+                    val cleanMenus = m.filter { it.title.isNotBlank() && it.id.isNotBlank() }
+                    val sortedMenus = sortMenusDescending(cleanMenus)
                     val optimized = optimizeAndCacheMenus(sortedMenus)
                     _menus.value = optimized
                 }
 
                 val s = slidersDeferred.await()
-                if (s.isNotEmpty()) _sliders.value = s.reversed()
+                if (s != null) _sliders.value = s.reversed()
 
                 val n = noticesDeferred.await()
-                if (n.isNotEmpty()) _notices.value = n.reversed()
+                if (n != null) _notices.value = n.reversed()
 
                 val p = popupsDeferred.await()
-                if (p.isNotEmpty()) _popups.value = p
+                if (p != null) _popups.value = p
 
                 val prod = prodDeferred.await()
-                if (prod.isNotEmpty()) _productCards.value = optimizeContentCards(prod.reversed(), "prod")
+                if (prod != null) _productCards.value = optimizeContentCards(prod.reversed(), "prod")
 
                 val train = trainDeferred.await()
-                if (train.isNotEmpty()) _trainingCards.value = optimizeContentCards(train.reversed(), "train")
+                if (train != null) _trainingCards.value = optimizeContentCards(train.reversed(), "train")
 
                 val target = targetDeferred.await()
-                if (target.isNotEmpty()) _targetSheets.value = optimizeContentCards(target.reversed(), "target")
+                if (target != null) _targetSheets.value = optimizeContentCards(target.reversed(), "target")
 
                 val side = sideDeferred.await()
-                if (side.isNotEmpty()) _sidebarMenus.value = side
+                if (side != null) _sidebarMenus.value = side
 
                 val notifs = notifDeferred.await()
-                if (notifs.isNotEmpty()) {
+                if (notifs != null) {
                     _notifications.value = notifs
                     val cur = _currentUser.value
-                    if (cur != null) {
-                        NotificationHelper.checkAndNotifyNewItems(
-                            context = context,
-                            userRole = cur.role,
-                            userEmpId = cur.employeeId,
-                            items = notifs
-                        )
+                    if (cur != null && notifs.isNotEmpty()) {
+                        try {
+                            NotificationHelper.checkAndNotifyNewItems(
+                                context = context,
+                                userRole = cur.role,
+                                userEmpId = cur.employeeId,
+                                items = notifs
+                            )
+                        } catch (_: Throwable) {}
                     }
                 }
 
@@ -464,13 +516,15 @@ class MonicoRepository(private val context: Context) {
                 if (_currentUser.value?.role == "SUPER_ADMIN") {
                     repoScope.launch {
                         try {
-                            val u = service.fetchUsers()
-                            if (u.isNotEmpty()) {
+                            val u = service.fetchUsersOrNull()
+                            if (u != null) {
                                 _allUsers.value = u.values.toList()
                             }
-                            val v = service.fetchAllCameraVerifications()
-                            _allVerifications.value = v
-                        } catch (_: Exception) {}
+                            val v = service.fetchAllCameraVerificationsOrNull()
+                            if (v != null) {
+                                _allVerifications.value = v
+                            }
+                        } catch (_: Throwable) {}
                     }
                 }
 
@@ -485,7 +539,7 @@ class MonicoRepository(private val context: Context) {
                             } else {
                                 _activeVerification.value = null
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Throwable) {}
                     }
                 }
             }
@@ -500,8 +554,8 @@ class MonicoRepository(private val context: Context) {
                 service.updatePresence(cur.employeeId, cur.fullName, cur.role)
             }
             true
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (t: Throwable) {
+            t.printStackTrace()
             false
         } finally {
             _isSyncing.value = false
@@ -594,8 +648,8 @@ class MonicoRepository(private val context: Context) {
                 File(cacheDir, "menu_${safeId}_${keySuffix}.jpg").delete()
                 File(cacheDir, "menu_${safeId}_${keySuffix}.png").delete()
                 File(cacheDir, "menu_${safeId}_${keySuffix}.dat").delete()
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (t: Throwable) {
+                t.printStackTrace()
             }
 
             if (targetFile.exists() && targetFile.length() > 0L) {
@@ -607,9 +661,29 @@ class MonicoRepository(private val context: Context) {
     }
 
     private fun optimizeAndCacheMenus(list: List<MenuItem>): List<MenuItem> {
+        val cacheDir = File(context.filesDir, "menu_cache")
+        if (list.isEmpty()) {
+            try {
+                prefs.edit()
+                    .remove("cache_menus_meta")
+                    .remove("cache_menus")
+                    .apply()
+                if (cacheDir.exists()) {
+                    cacheDir.listFiles { _, name ->
+                        name.startsWith("menu_") &&
+                            !name.contains("_prod_") &&
+                            !name.contains("_train_") &&
+                            !name.contains("_target_")
+                    }?.forEach { it.delete() }
+                }
+            } catch (_: Throwable) {}
+            return emptyList()
+        }
+
         val optimizedList = mutableListOf<MenuItem>()
         val arr = JSONArray()
         for (m in list) {
+            if (m.title.isBlank() || m.id.isBlank()) continue
             val optUrl = if (m.url.isNotBlank() && m.url.length > 1024) {
                 cachePayloadIfLarge(m.id, "url", m.url)
             } else {
@@ -624,15 +698,16 @@ class MonicoRepository(private val context: Context) {
                 }
             }
 
-            val optItem = m.copy(url = optUrl, images = optImages)
+            val optItem = m.copy(group = normalizeGroup(m.group), url = optUrl, images = optImages)
             optimizedList.add(optItem)
 
+            val metaUrl = if (optItem.url.length > 4096) "" else optItem.url
             val obj = JSONObject()
                 .put("id", optItem.id)
                 .put("group", optItem.group)
                 .put("title", optItem.title)
-                .put("icon", optItem.icon)
-                .put("url", optItem.url)
+                .put("icon", if (optItem.icon.length > 4096) "" else optItem.icon)
+                .put("url", metaUrl)
                 .put("allowedRole", optItem.allowedRole)
                 .put("month", optItem.month)
                 .put("date", optItem.date)
@@ -641,7 +716,7 @@ class MonicoRepository(private val context: Context) {
                 .put("status", optItem.status)
 
             val imgArr = JSONArray()
-            optItem.images.forEach { imgArr.put(it) }
+            optItem.images.forEach { if (it.length <= 4096) imgArr.put(it) }
             obj.put("images", imgArr)
             arr.put(obj)
         }
@@ -651,9 +726,20 @@ class MonicoRepository(private val context: Context) {
                 .putString("cache_menus_meta", arr.toString())
                 .remove("cache_menus")
                 .apply()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+            // Remove orphaned menu cache files for deleted items
+            if (cacheDir.exists()) {
+                val activePrefixes = optimizedList.map {
+                    "menu_" + it.id.replace(Regex("[^a-zA-Z0-9_-]"), "_") + "_"
+                }
+                cacheDir.listFiles { _, name ->
+                    name.startsWith("menu_") &&
+                        !name.contains("_prod_") &&
+                        !name.contains("_train_") &&
+                        !name.contains("_target_") &&
+                        activePrefixes.none { p -> name.startsWith(p) }
+                }?.forEach { it.delete() }
+            }
+        } catch (_: Throwable) {}
 
         return optimizedList
     }
@@ -722,8 +808,14 @@ class MonicoRepository(private val context: Context) {
     }
 
     suspend fun saveMenuItem(menu: MenuItem): Boolean {
+        val cleanTitle = menu.title.trim()
+        if (cleanTitle.isBlank()) return false
         val targetId = if (menu.id.isNotBlank()) menu.id else "-M" + System.currentTimeMillis()
-        val itemToSave = menu.copy(id = targetId)
+        val itemToSave = menu.copy(
+            id = targetId,
+            title = cleanTitle,
+            group = normalizeGroup(menu.group)
+        )
         val currentList = _menus.value.toMutableList()
         val idx = currentList.indexOfFirst { it.id == targetId }
         if (idx != -1) {
@@ -904,14 +996,21 @@ class MonicoRepository(private val context: Context) {
 
     fun getReadNotificationIds(empId: String): Set<String> {
         if (empId.isBlank()) return emptySet()
-        return prefs.getStringSet("read_notifs_${empId.lowercase()}", emptySet()) ?: emptySet()
+        return try {
+            prefs.getStringSet("read_notifs_${empId.lowercase()}", emptySet()) ?: emptySet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
     }
 
     suspend fun markNotificationAsRead(id: String, empId: String) {
         if (empId.isBlank() || id.isBlank()) return
-        val currentSet = getReadNotificationIds(empId).toMutableSet()
-        currentSet.add(id)
-        prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", currentSet).apply()
+        try {
+            val currentSet = getReadNotificationIds(empId).toMutableSet()
+            currentSet.add(id)
+            val capped = if (currentSet.size > 200) currentSet.toList().takeLast(200).toSet() else currentSet
+            prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", capped).apply()
+        } catch (_: Throwable) {}
 
         val list = _notifications.value.toMutableList()
         val idx = list.indexOfFirst { it.id == id }
@@ -923,7 +1022,7 @@ class MonicoRepository(private val context: Context) {
         }
 
         withContext(Dispatchers.IO) {
-            service.markNotificationRead(id, empId.uppercase())
+            try { service.markNotificationRead(id, empId.uppercase()) } catch (_: Throwable) {}
         }
     }
 
@@ -936,12 +1035,15 @@ class MonicoRepository(private val context: Context) {
             updatedRead[empId.uppercase()] = true
             notif.copy(readBy = updatedRead)
         }
-        prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", currentSet).apply()
+        try {
+            val capped = if (currentSet.size > 200) currentSet.toList().takeLast(200).toSet() else currentSet
+            prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", capped).apply()
+        } catch (_: Throwable) {}
         _notifications.value = list
 
         withContext(Dispatchers.IO) {
             _notifications.value.forEach { notif ->
-                service.markNotificationRead(notif.id, empId.uppercase())
+                try { service.markNotificationRead(notif.id, empId.uppercase()) } catch (_: Throwable) {}
             }
         }
     }
