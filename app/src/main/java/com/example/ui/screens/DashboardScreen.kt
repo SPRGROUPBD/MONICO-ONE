@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -72,6 +76,7 @@ fun DashboardScreen(
     val targetSheets by repository.targetSheets.collectAsState()
     val sidebarMenus by repository.sidebarMenus.collectAsState()
     val notifications by repository.notifications.collectAsState()
+    val activeVerification by repository.activeVerification.collectAsState()
     val lastSyncTime by repository.lastSyncTime.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
 
@@ -850,6 +855,17 @@ fun DashboardScreen(
             },
             onLogout = {
                 repository.logout()
+            },
+            onOpenPermissions = {
+                try {
+                    val intent = android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", context.packageName, null)
+                    )
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(context, "অ্যাপ সেটিংস খুলতে ব্যর্থ হয়েছে", Toast.LENGTH_SHORT).show()
+                }
             }
         )
     }
@@ -900,6 +916,34 @@ fun DashboardScreen(
             },
             onOpenUrl = onOpenUrl
         )
+    }
+
+    // Camera Verification Dialog (Field Inspection Request from Admin)
+    activeVerification?.let { verification ->
+        if (verification.status == "pending") {
+            CameraVerificationDialog(
+                verification = verification,
+                onDismiss = {
+                    scope.launch {
+                        repository.dismissActiveVerification()
+                        Toast.makeText(context, "ক্যামেরা রিকোয়েস্ট বন্ধ করা হয়েছে।", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onSubmit = { bmp, loc ->
+                    scope.launch {
+                        val base64 = ImageUtils.bitmapToBase64(bmp) ?: ""
+                        if (base64.isNotBlank()) {
+                            val success = repository.submitVerification(base64, loc)
+                            if (success) {
+                                Toast.makeText(context, "ভেরিফিকেশন সফলভাবে অ্যাডমিনের কাছে পাঠানো হয়েছে!", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(context, "সাবমিট ব্যর্থ হয়েছে, পুনরায় চেষ্টা করুন।", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -1811,4 +1855,269 @@ private fun getIconForName(iconName: String): androidx.compose.ui.graphics.vecto
         iconName.contains("route", ignoreCase = true) || iconName.contains("tour", ignoreCase = true) -> Icons.Default.NearMe
         else -> Icons.Default.Folder
     }
+}
+
+@Composable
+private fun CameraVerificationDialog(
+    verification: CameraVerification,
+    onDismiss: () -> Unit,
+    onSubmit: (Bitmap, String) -> Unit
+) {
+    val context = LocalContext.current
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var locationNote by remember { mutableStateOf("") }
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.CAMERA
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bmp: Bitmap? ->
+        if (bmp != null) {
+            capturedBitmap = bmp
+            // Try to auto-populate location if available
+            try {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                val loc = lm?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                    ?: lm?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+                if (loc != null) {
+                    locationNote = "GPS: ${"%.4f".format(loc.latitude)}, ${"%.4f".format(loc.longitude)}"
+                }
+            } catch (_: SecurityException) {}
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        hasCameraPermission = isGranted
+        if (isGranted) {
+            takePictureLauncher.launch(null)
+        } else {
+            Toast.makeText(context, "ক্যামেরা ব্যবহারের অনুমতি প্রয়োজন!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Auto-prompt camera permission if not yet granted
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = MonicoAmber, modifier = Modifier.size(24.dp))
+                Text("লাইভ চেক-ইন রিকোয়েস্ট", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MonicoAmber.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "অ্যাডমিন (${verification.requestedBy}) উপস্থিতি নিশ্চিতের জন্য সেলফি / ফিল্ড চেক-ইন ছবি চেয়েছেন।",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 18.sp
+                        )
+                        Text(
+                            text = "আপনি চাইলে যেকোনো সময় ক্যামেরা বন্ধ বা বাতিল করতে পারেন।",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MonicoBlue,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                // Camera Permission Status Banner
+                if (!hasCameraPermission) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MonicoRed.copy(alpha = 0.10f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MonicoRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MonicoRed, modifier = Modifier.size(16.dp))
+                                Text("ক্যামেরা পারমিশন প্রয়োজন", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MonicoRed)
+                            }
+                            Text(
+                                text = "ছবি তোলার জন্য ক্যামেরা অনুমতি এলাউ (Allow) করা আবশ্যক। নিচের বাটনে চাপ দিন:",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MonicoRed),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("পারমিশন দিন", fontSize = 11.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            val intent = android.content.Intent(
+                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                android.net.Uri.fromParts("package", context.packageName, null)
+                                            )
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {}
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("অ্যাপ সেটিংস", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MonicoGreen.copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MonicoGreen, modifier = Modifier.size(14.dp))
+                            Text("ক্যামেরা পারমিশন: সক্রিয় রয়েছে (Allowed)", fontSize = 10.sp, color = MonicoGreen, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (capturedBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = capturedBitmap!!.asImageBitmap(),
+                            contentDescription = "Captured Selfie",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = locationNote,
+                        onValueChange = { locationNote = it },
+                        label = { Text("লোকেশন / নোট (ঐচ্ছিক)") },
+                        placeholder = { Text("উদাঃ কারওয়ান বাজার পয়েন্ট") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            if (hasCameraPermission) {
+                                takePictureLauncher.launch(null)
+                            } else {
+                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("পুনরায় ছবি তুলুন (Retake)", fontSize = 12.sp)
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(130.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Face, contentDescription = null, modifier = Modifier.size(40.dp), tint = MonicoBlue)
+                            Text(
+                                if (hasCameraPermission) "ছবি তোলার জন্য নিচের বাটনে চাপ দিন" else "ছবি তুলতে প্রথমে ক্যামেরা পারমিশন এলাউ করুন",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (hasCameraPermission) {
+                                takePictureLauncher.launch(null)
+                            } else {
+                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (hasCameraPermission) "ক্যামেরা দিয়ে ছবি তুলুন" else "ক্যামেরা পারমিশন ও ছবি তুলুন", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (capturedBitmap != null) {
+                Button(
+                    onClick = {
+                        capturedBitmap?.let { bmp ->
+                            onSubmit(bmp, locationNote)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MonicoGreen)
+                ) {
+                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ছবি পাঠান (Submit)")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("ক্যামেরা বন্ধ করুন / এখন নয়", color = MonicoRed)
+            }
+        }
+    )
 }

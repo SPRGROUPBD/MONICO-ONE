@@ -84,3 +84,16 @@ data class NotificationItem(
     val readBy: Map<String, Boolean> = emptyMap()
 )
 
+data class CameraVerification(
+    val id: String = "",
+    val employeeId: String = "",
+    val employeeName: String = "",
+    val requestedBy: String = "Super Admin",
+    val requestedAt: Long = 0L,
+    val status: String = "pending", // "pending", "submitted", "cancelled", "approved"
+    val capturedImage: String = "",
+    val capturedAt: Long = 0L,
+    val locationText: String = "",
+    val note: String = ""
+)
+

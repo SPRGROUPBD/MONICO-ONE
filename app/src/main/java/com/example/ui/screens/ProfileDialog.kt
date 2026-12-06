@@ -270,6 +270,117 @@ fun ProfileDialog(
                             Text("পাসওয়ার্ড পরিবর্তন (Change Password)")
                         }
 
+                        // Camera & System Permissions Status Card
+                        val isCameraGranted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+
+                        var cameraPermissionState by remember { mutableStateOf(isCameraGranted) }
+
+                        val directCameraPermissionLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.RequestPermission()
+                        ) { isGranted ->
+                            cameraPermissionState = isGranted
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (cameraPermissionState) MonicoGreen.copy(alpha = 0.08f) else MonicoAmber.copy(alpha = 0.12f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (cameraPermissionState) MonicoGreen.copy(alpha = 0.4f) else MonicoAmber.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = null,
+                                            tint = if (cameraPermissionState) MonicoGreen else MonicoAmber,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "ক্যামেরা পারমিশন (Camera Permission)",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                            Text(
+                                                text = if (cameraPermissionState) "অনুমোদিত ও সক্রিয় (Active)" else "অনুমতি দেওয়া হয়নি (Not Granted)",
+                                                fontSize = 11.sp,
+                                                color = if (cameraPermissionState) MonicoGreen else MonicoRed,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    if (cameraPermissionState) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Active",
+                                            tint = MonicoGreen,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+
+                                if (!cameraPermissionState) {
+                                    Text(
+                                        text = "ফিল্ড ভেরিফিকেশন ও সেলফি চেক-ইনের জন্য ক্যামেরা পারমিশন চালু করুন।",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                directCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("পারমিশন দিন", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                val intent = android.content.Intent(
+                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    android.net.Uri.fromParts("package", context.packageName, null)
+                                                )
+                                                context.startActivity(intent)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("অ্যাপ সেটিংস", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         OutlinedButton(
                             onClick = {
                                 onDismiss()
@@ -280,7 +391,7 @@ fun ProfileDialog(
                         ) {
                             Icon(Icons.Default.Security, contentDescription = null, tint = MonicoBlue)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("অ্যাপ পারমিশন (App Permissions)")
+                            Text("অ্যাপ পারমিশন সেটিংস (App Settings)")
                         }
 
                         Button(

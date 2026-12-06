@@ -942,5 +942,168 @@ class FirebaseRtdbService {
             false
         }
     }
+
+    // -------------------------------------------------------------
+    // Live Field Camera Verification & Check-in Methods
+    // -------------------------------------------------------------
+
+    suspend fun requestCameraVerification(
+        targetEmpId: String,
+        targetName: String,
+        adminName: String = "Super Admin"
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanEmp = targetEmpId.trim().uppercase()
+        if (cleanEmp.isBlank()) return@withContext false
+        try {
+            val json = JSONObject()
+                .put("id", cleanEmp)
+                .put("employeeId", cleanEmp)
+                .put("employeeName", targetName)
+                .put("requestedBy", adminName)
+                .put("requestedAt", System.currentTimeMillis())
+                .put("status", "pending")
+                .put("capturedImage", "")
+                .put("capturedAt", 0L)
+                .put("locationText", "")
+                .put("note", "")
+
+            val req = Request.Builder()
+                .url("$baseUrl/camera_verifications/$cleanEmp.json")
+                .put(json.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().isSuccessful
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun fetchCameraVerification(empId: String): CameraVerification? = withContext(Dispatchers.IO) {
+        val cleanEmp = empId.trim().uppercase()
+        if (cleanEmp.isBlank()) return@withContext null
+        try {
+            val req = Request.Builder()
+                .url("$baseUrl/camera_verifications/$cleanEmp.json")
+                .get()
+                .build()
+            val res = client.newCall(req).execute()
+            val body = res.body?.string() ?: return@withContext null
+            if (body == "null" || body.isBlank()) return@withContext null
+
+            val obj = JSONObject(body)
+            CameraVerification(
+                id = obj.optString("id", cleanEmp),
+                employeeId = obj.optString("employeeId", cleanEmp),
+                employeeName = obj.optString("employeeName", ""),
+                requestedBy = obj.optString("requestedBy", "Super Admin"),
+                requestedAt = obj.optLong("requestedAt", 0L),
+                status = obj.optString("status", "pending"),
+                capturedImage = obj.optString("capturedImage", ""),
+                capturedAt = obj.optLong("capturedAt", 0L),
+                locationText = obj.optString("locationText", ""),
+                note = obj.optString("note", "")
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    suspend fun submitCameraVerification(
+        empId: String,
+        imageBase64: String,
+        locationText: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanEmp = empId.trim().uppercase()
+        if (cleanEmp.isBlank()) return@withContext false
+        try {
+            val json = JSONObject()
+                .put("status", "submitted")
+                .put("capturedImage", imageBase64)
+                .put("capturedAt", System.currentTimeMillis())
+                .put("locationText", locationText)
+
+            val req = Request.Builder()
+                .url("$baseUrl/camera_verifications/$cleanEmp.json")
+                .patch(json.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().isSuccessful
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun updateCameraVerificationStatus(
+        empId: String,
+        status: String,
+        note: String = ""
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanEmp = empId.trim().uppercase()
+        if (cleanEmp.isBlank()) return@withContext false
+        try {
+            val json = JSONObject()
+                .put("status", status)
+            if (note.isNotBlank()) json.put("note", note)
+
+            val req = Request.Builder()
+                .url("$baseUrl/camera_verifications/$cleanEmp.json")
+                .patch(json.toString().toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().isSuccessful
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun deleteCameraVerification(empId: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanEmp = empId.trim().uppercase()
+        if (cleanEmp.isBlank()) return@withContext false
+        try {
+            val req = Request.Builder()
+                .url("$baseUrl/camera_verifications/$cleanEmp.json")
+                .delete()
+                .build()
+            client.newCall(req).execute().isSuccessful
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun fetchAllCameraVerifications(): List<CameraVerification> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<CameraVerification>()
+        try {
+            val req = Request.Builder().url("$baseUrl/camera_verifications.json").get().build()
+            val res = client.newCall(req).execute()
+            val body = res.body?.string() ?: return@withContext list
+            if (body == "null" || body.isBlank()) return@withContext list
+
+            val json = JSONObject(body)
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val obj = json.optJSONObject(key) ?: continue
+                list.add(
+                    CameraVerification(
+                        id = key,
+                        employeeId = obj.optString("employeeId", key),
+                        employeeName = obj.optString("employeeName", ""),
+                        requestedBy = obj.optString("requestedBy", "Super Admin"),
+                        requestedAt = obj.optLong("requestedAt", 0L),
+                        status = obj.optString("status", "pending"),
+                        capturedImage = obj.optString("capturedImage", ""),
+                        capturedAt = obj.optLong("capturedAt", 0L),
+                        locationText = obj.optString("locationText", ""),
+                        note = obj.optString("note", "")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        list.sortedByDescending { it.requestedAt }
+    }
 }
 

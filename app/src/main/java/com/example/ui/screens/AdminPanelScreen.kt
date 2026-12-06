@@ -42,6 +42,9 @@ import com.example.ui.theme.MonicoGreen
 import com.example.ui.theme.MonicoRed
 import com.example.utils.ImageUtils
 import com.example.utils.PdfUtils
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,7 +61,7 @@ fun AdminPanelScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("মেনু ফাইল (Grids)", "সাইডবার মেনু", "স্লাইডার", "নোটিশ", "পপআপ", "প্রোডাক্ট/ট্রেনিং", "ইউজার", "নোটিফিকেশন")
+    val tabs = listOf("মেনু ফাইল (Grids)", "সাইডবার মেনু", "স্লাইডার", "নোটিশ", "পপআপ", "প্রোডাক্ট/ট্রেনিং", "ইউজার ও চেক-ইন", "নোটিফিকেশন")
 
     val menus by repository.menus.collectAsState()
     val sidebarMenus by repository.sidebarMenus.collectAsState()
@@ -70,6 +73,7 @@ fun AdminPanelScreen(
     val targetSheets by repository.targetSheets.collectAsState()
     val allUsers by repository.allUsers.collectAsState()
     val notifications by repository.notifications.collectAsState()
+    val allVerifications by repository.allVerifications.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
 
     // Dialog control states
@@ -96,6 +100,7 @@ fun AdminPanelScreen(
     var editingUserItem by remember { mutableStateOf<User?>(null) }
     var showUserDialog by remember { mutableStateOf(false) }
 
+    var viewingVerification by remember { mutableStateOf<CameraVerification?>(null) }
     var showSendNotificationDialog by remember { mutableStateOf(false) }
 
     // Delete confirmation state
@@ -326,6 +331,7 @@ fun AdminPanelScreen(
                     )
                     6 -> AdminUsersTab(
                         users = allUsers,
+                        verifications = allVerifications,
                         onEdit = { u ->
                             editingUserItem = u
                             showUserDialog = true
@@ -337,6 +343,19 @@ fun AdminPanelScreen(
                                     snackbarHostState.showSnackbar("ইউজার মুছে ফেলা হয়েছে।")
                                 }
                             }
+                        },
+                        onRequestVerification = { empId, name ->
+                            scope.launch {
+                                val success = repository.requestVerification(empId, name)
+                                if (success) {
+                                    snackbarHostState.showSnackbar("$name-এর কাছে লাইভ চেক-ইন রিকোয়েস্ট পাঠানো হয়েছে।")
+                                } else {
+                                    snackbarHostState.showSnackbar("রিকোয়েস্ট পাঠানো ব্যর্থ হয়েছে।")
+                                }
+                            }
+                        },
+                        onViewVerification = { v ->
+                            viewingVerification = v
                         }
                     )
                     7 -> AdminNotificationsTab(
@@ -506,6 +525,35 @@ fun AdminPanelScreen(
                     } else {
                         snackbarHostState.showSnackbar("নোটিফিকেশন সেভ হয়েছে।")
                     }
+                }
+            }
+        )
+    }
+
+    // 9. Live Verification Details Dialog (Super Admin)
+    viewingVerification?.let { v ->
+        VerificationDetailDialog(
+            verification = v,
+            onDismiss = { viewingVerification = null },
+            onApprove = { empId ->
+                scope.launch {
+                    repository.approveVerification(empId)
+                    viewingVerification = null
+                    snackbarHostState.showSnackbar("চেক-ইন ভেরিফিকেশন অনুমোদিত হয়েছে।")
+                }
+            },
+            onReject = { empId ->
+                scope.launch {
+                    repository.rejectVerification(empId)
+                    viewingVerification = null
+                    snackbarHostState.showSnackbar("চেক-ইন ভেরিফিকেশন বাতিল করা হয়েছে।")
+                }
+            },
+            onDelete = { empId ->
+                scope.launch {
+                    repository.deleteVerification(empId)
+                    viewingVerification = null
+                    snackbarHostState.showSnackbar("ভেরিফিকেশন রেকর্ড মুছে ফেলা হয়েছে।")
                 }
             }
         )
@@ -2761,20 +2809,294 @@ private fun CardRowItem(card: ContentCard, actions: @Composable () -> Unit) {
 @Composable
 private fun AdminUsersTab(
     users: List<User>,
+    verifications: List<CameraVerification> = emptyList(),
     onEdit: (User) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onRequestVerification: (empId: String, name: String) -> Unit = { _, _ -> },
+    onViewVerification: (CameraVerification) -> Unit = {}
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("all") } // "all", "submitted", "pending", "approved", "da"
+
+    val pendingReviewCount = verifications.count { it.status == "submitted" }
+    val pendingRequestCount = verifications.count { it.status == "pending" }
+    val approvedCount = verifications.count { it.status == "approved" }
+    val daCount = users.count { it.role.contains("DA", ignoreCase = true) || it.role.contains("Delivery", ignoreCase = true) }
+
+    val filteredUsers = remember(users, verifications, searchQuery, selectedFilter) {
+        users.filter { u ->
+            val v = verifications.firstOrNull { it.employeeId.equals(u.employeeId, ignoreCase = true) }
+            val q = searchQuery.trim().lowercase()
+            val matchesSearch = q.isEmpty() ||
+                    u.fullName.lowercase().contains(q) ||
+                    u.employeeId.lowercase().contains(q) ||
+                    u.role.lowercase().contains(q)
+
+            val matchesFilter = when (selectedFilter) {
+                "submitted" -> v != null && v.status == "submitted"
+                "pending" -> v != null && v.status == "pending"
+                "approved" -> v != null && v.status == "approved"
+                "da" -> u.role.contains("DA", ignoreCase = true) || u.role.contains("Delivery", ignoreCase = true)
+                else -> true
+            }
+
+            matchesSearch && matchesFilter
+        }
+    }
+
     if (users.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("কোনো ইউজার তালিকা নেই।", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(users, key = { it.employeeId }) { u ->
+        // 1. Search Field
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("user_checkin_search_field"),
+                placeholder = {
+                    Text(
+                        "ইউজার নাম, Employee ID বা পদবী দিয়ে খুঁজুন...",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search Users",
+                        tint = MonicoBlue
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MonicoBlue,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+
+        // 2. Filter Chips Row
+        item {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedFilter == "all",
+                        onClick = { selectedFilter = "all" },
+                        label = { Text("সব (${users.size})", fontSize = 11.sp) },
+                        leadingIcon = if (selectedFilter == "all") {
+                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                        } else null
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == "submitted",
+                        onClick = { selectedFilter = "submitted" },
+                        label = { Text("ছবি এসেছে (${pendingReviewCount})", fontSize = 11.sp, color = if (pendingReviewCount > 0) MonicoGreen else Color.Unspecified) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = if (pendingReviewCount > 0) MonicoGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == "pending",
+                        onClick = { selectedFilter = "pending" },
+                        label = { Text("অপেক্ষমান (${pendingRequestCount})", fontSize = 11.sp) },
+                        leadingIcon = {
+                            Icon(Icons.Default.HourglassTop, contentDescription = null, modifier = Modifier.size(14.dp), tint = MonicoAmber)
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == "approved",
+                        onClick = { selectedFilter = "approved" },
+                        label = { Text("অনুমোদিত (${approvedCount})", fontSize = 11.sp) },
+                        leadingIcon = {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(14.dp), tint = MonicoGreen)
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == "da",
+                        onClick = { selectedFilter = "da" },
+                        label = { Text("DA / ফিল্ড ফোর্স (${daCount})", fontSize = 11.sp) },
+                        leadingIcon = {
+                            Icon(Icons.Default.DirectionsRun, contentDescription = null, modifier = Modifier.size(14.dp), tint = MonicoBlue)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 3. Verification Highlights Banner
+        item {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (pendingReviewCount > 0) MonicoGreen.copy(alpha = 0.12f) else MonicoBlue.copy(alpha = 0.08f),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (pendingReviewCount > 0) Icons.Default.CameraAlt else Icons.Default.VerifiedUser,
+                            contentDescription = null,
+                            tint = if (pendingReviewCount > 0) MonicoGreen else MonicoBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "ফিল্ড ফোর্স ও DA লাইভ চেক-ইন",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = if (pendingReviewCount > 0)
+                                    "🔔 ${pendingReviewCount}টি নতুন ফটো চেক-ইন জমা পড়েছে! দেখতে ব্যবহারকারীর পাশের সবুজ বাটনে চাপুন।"
+                                else
+                                    "কর্মচারীদের কাছে যেকোনো সময় উপস্থিতি / ফিল্ড ভেরিফিকেশন সেলফি রিকোয়েস্ট পাঠাতে পারেন।",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Results counter & active search note
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "প্রদর্শিত ইউজার: ${filteredUsers.size} জন",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (searchQuery.isNotEmpty() || selectedFilter != "all") {
+                    TextButton(
+                        onClick = {
+                            searchQuery = ""
+                            selectedFilter = "all"
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("ফিল্টার রিসেট", fontSize = 11.sp, color = MonicoRed)
+                    }
+                }
+            }
+        }
+
+        // 5. Empty Search State
+        if (filteredUsers.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PersonSearch,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = if (searchQuery.isNotBlank())
+                                "\"$searchQuery\" দিয়ে কোনো ইউজার পাওয়া যায়নি"
+                            else
+                                "এই ফিল্টারে কোনো ইউজার নেই",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "অন্য নাম, Employee ID বা ফিল্টার দিয়ে পুনরায় চেষ্টা করুন।",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = {
+                                searchQuery = ""
+                                selectedFilter = "all"
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MonicoBlue),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("সব ইউজার দেখুন", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. User Item Cards
+        items(filteredUsers, key = { it.employeeId }) { u ->
+            val v = verifications.firstOrNull { it.employeeId.equals(u.employeeId, ignoreCase = true) }
+            val hasSubmitted = v != null && v.status == "submitted"
+            val isPending = v != null && v.status == "pending"
+            val isApproved = v != null && v.status == "approved"
+
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2803,11 +3125,81 @@ private fun AdminUsersTab(
                             }
                         }
                         Column {
-                            Text(u.fullName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(u.fullName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                if (hasSubmitted) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MonicoGreen.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            "ছবি এসেছে",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MonicoGreen,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                } else if (isPending) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MonicoAmber.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            "অপেক্ষমান",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MonicoAmber,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                } else if (isApproved) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MonicoBlue.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            "অনুমোদিত",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MonicoBlue,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text("ID: ${u.employeeId} • Role: ${u.role}", fontSize = 11.sp, color = MonicoBlue)
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // Camera Verification Button
+                        if (hasSubmitted) {
+                            IconButton(onClick = { v?.let { onViewVerification(it) } }) {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = "View Photo",
+                                    tint = MonicoGreen
+                                )
+                            }
+                        } else if (isPending) {
+                            IconButton(onClick = { v?.let { onViewVerification(it) } }) {
+                                Icon(
+                                    imageVector = Icons.Default.HourglassTop,
+                                    contentDescription = "Pending Request",
+                                    tint = MonicoAmber
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = { onRequestVerification(u.employeeId, u.fullName) }) {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = "Request Check-in",
+                                    tint = if (isApproved) MonicoGreen else MonicoBlue
+                                )
+                            }
+                        }
+
                         IconButton(onClick = { onEdit(u) }) {
                             Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = MonicoBlue)
                         }
@@ -2819,6 +3211,119 @@ private fun AdminUsersTab(
             }
         }
     }
+}
+
+@Composable
+private fun VerificationDetailDialog(
+    verification: CameraVerification,
+    onDismiss: () -> Unit,
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+    val capturedTimeStr = if (verification.capturedAt > 0) sdf.format(Date(verification.capturedAt)) else "সময় পাওয়া যায়নি"
+    val reqTimeStr = if (verification.requestedAt > 0) sdf.format(Date(verification.requestedAt)) else ""
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MonicoGreen)
+                Column {
+                    Text("লাইভ চেক-ইন ও সেলফি রিপোর্ট", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("কর্মচারী: ${verification.employeeName} (${verification.employeeId})", fontSize = 11.sp, color = MonicoBlue)
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (verification.capturedImage.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = ImageUtils.resolveImageModel(verification.capturedImage),
+                            contentDescription = "Verification Photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.HourglassTop, contentDescription = null, tint = MonicoAmber, modifier = Modifier.size(36.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("ছবি এখনও সাবমিট করা হয়নি (স্ট্যাটাস: ${verification.status})", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "স্ট্যাটাস: ${verification.status.uppercase()}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = if (verification.status == "submitted") MonicoGreen else MonicoAmber
+                        )
+                        if (reqTimeStr.isNotBlank()) {
+                            Text("অনুরোধের সময়: $reqTimeStr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (verification.capturedAt > 0) {
+                            Text("ছবি তোলার সময়: $capturedTimeStr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (verification.locationText.isNotBlank()) {
+                            Text("লোকেশন / নোট: ${verification.locationText}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MonicoBlue)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (verification.status == "submitted") {
+                    Button(
+                        onClick = { onApprove(verification.employeeId) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MonicoGreen)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Approve")
+                    }
+                    OutlinedButton(
+                        onClick = { onReject(verification.employeeId) }
+                    ) {
+                        Text("Reject", color = MonicoRed)
+                    }
+                }
+                TextButton(onClick = { onDelete(verification.employeeId) }) {
+                    Text("Delete", color = MonicoRed)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
 }
 
 @Composable

@@ -58,6 +58,12 @@ class MonicoRepository(private val context: Context) {
     private val _notifications = MutableStateFlow<List<NotificationItem>>(emptyList())
     val notifications: StateFlow<List<NotificationItem>> = _notifications.asStateFlow()
 
+    private val _activeVerification = MutableStateFlow<CameraVerification?>(null)
+    val activeVerification: StateFlow<CameraVerification?> = _activeVerification.asStateFlow()
+
+    private val _allVerifications = MutableStateFlow<List<CameraVerification>>(emptyList())
+    val allVerifications: StateFlow<List<CameraVerification>> = _allVerifications.asStateFlow()
+
     private val _lastSyncTime = MutableStateFlow("")
     val lastSyncTime: StateFlow<String> = _lastSyncTime.asStateFlow()
 
@@ -454,13 +460,30 @@ class MonicoRepository(private val context: Context) {
                     }
                 }
 
-                // If super admin, fetch users list in background for Admin Panel without blocking main sync
+                // If super admin, fetch users list and verifications in background for Admin Panel without blocking main sync
                 if (_currentUser.value?.role == "SUPER_ADMIN") {
                     repoScope.launch {
                         try {
                             val u = service.fetchUsers()
                             if (u.isNotEmpty()) {
                                 _allUsers.value = u.values.toList()
+                            }
+                            val v = service.fetchAllCameraVerifications()
+                            _allVerifications.value = v
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                // If regular user or DA, check if there is an active pending camera verification request
+                val curUser = _currentUser.value
+                if (curUser != null) {
+                    repoScope.launch {
+                        try {
+                            val activeV = service.fetchCameraVerification(curUser.employeeId)
+                            if (activeV != null && activeV.status == "pending") {
+                                _activeVerification.value = activeV
+                            } else {
+                                _activeVerification.value = null
                             }
                         } catch (_: Exception) {}
                     }
@@ -984,5 +1007,59 @@ class MonicoRepository(private val context: Context) {
     suspend fun deleteNotification(id: String): Boolean {
         _notifications.value = _notifications.value.filter { it.id != id }
         return service.deleteNotification(id)
+    }
+
+    // -------------------------------------------------------------
+    // Live Field Camera Verification & Check-in Operations
+    // -------------------------------------------------------------
+
+    suspend fun requestVerification(targetEmpId: String, targetName: String): Boolean {
+        val cur = _currentUser.value
+        val adminName = cur?.fullName ?: "Super Admin"
+        val success = service.requestCameraVerification(targetEmpId, targetName, adminName)
+        if (success) {
+            val list = service.fetchAllCameraVerifications()
+            _allVerifications.value = list
+        }
+        return success
+    }
+
+    suspend fun submitVerification(base64Image: String, locationText: String): Boolean {
+        val cur = _currentUser.value ?: return false
+        val success = service.submitCameraVerification(cur.employeeId, base64Image, locationText)
+        if (success) {
+            _activeVerification.value = null
+        }
+        return success
+    }
+
+    suspend fun dismissActiveVerification(): Boolean {
+        val cur = _currentUser.value ?: return false
+        _activeVerification.value = null
+        return service.updateCameraVerificationStatus(cur.employeeId, "cancelled", "ব্যবহারকারী বাতিল করেছেন")
+    }
+
+    suspend fun approveVerification(empId: String): Boolean {
+        val success = service.updateCameraVerificationStatus(empId, "approved", "Approved by Admin")
+        if (success) {
+            _allVerifications.value = service.fetchAllCameraVerifications()
+        }
+        return success
+    }
+
+    suspend fun rejectVerification(empId: String): Boolean {
+        val success = service.updateCameraVerificationStatus(empId, "rejected", "Rejected by Admin")
+        if (success) {
+            _allVerifications.value = service.fetchAllCameraVerifications()
+        }
+        return success
+    }
+
+    suspend fun deleteVerification(empId: String): Boolean {
+        val success = service.deleteCameraVerification(empId)
+        if (success) {
+            _allVerifications.value = _allVerifications.value.filter { it.employeeId != empId }
+        }
+        return success
     }
 }
