@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.*
@@ -17,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -180,7 +180,7 @@ fun ContentViewerScreen(
                 PdfUtils.openPdfWithExternalApp(context, url)
             } else if (url.startsWith("http://") || url.startsWith("https://")) {
                 try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(intent)
@@ -751,7 +751,7 @@ fun ContentViewerScreen(
 
                                 setDownloadListener { downloadUrl, _, _, _, _ ->
                                     try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
+                                        val intent = Intent(Intent.ACTION_VIEW, downloadUrl.toUri()).apply {
                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
                                         ctx.startActivity(intent)
@@ -805,7 +805,7 @@ fun ContentViewerScreen(
                                         }
                                         if (!reqUrl.startsWith("http://") && !reqUrl.startsWith("https://")) {
                                             try {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(reqUrl)).apply {
+                                                val intent = Intent(Intent.ACTION_VIEW, reqUrl.toUri()).apply {
                                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                 }
                                                 ctx.startActivity(intent)
@@ -841,15 +841,6 @@ fun ContentViewerScreen(
                                         val permsToRequest = mutableListOf<String>()
                                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                                             permsToRequest.add(Manifest.permission.CAMERA)
-                                        }
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                                                permsToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
-                                            }
-                                        } else {
-                                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                                                permsToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                                            }
                                         }
                                         if (permsToRequest.isNotEmpty()) {
                                             try {

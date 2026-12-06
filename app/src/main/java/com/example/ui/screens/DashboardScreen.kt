@@ -297,7 +297,7 @@ fun DashboardScreen(
                             java.text.SimpleDateFormat("yyyy", java.util.Locale.ENGLISH).format(java.util.Date())
                         }
                         Text(
-                            text = "Version 1.0.0 (Enterprise Portal)\n© $currentYear Monico One",
+                            text = "Version 1.1 (Enterprise Portal)\n© $currentYear Monico One",
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -2,8 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -237,7 +237,7 @@ fun ImageViewerDialog(
                             IconButton(
                                 onClick = {
                                     try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                                        val intent = Intent(Intent.ACTION_VIEW, rawUrl.toUri()).apply {
                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
                                         context.startActivity(intent)
@@ -441,7 +441,7 @@ fun ImageViewerDialog(
                                         Button(
                                             onClick = {
                                                 try {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                                                    val intent = Intent(Intent.ACTION_VIEW, rawUrl.toUri()).apply {
                                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                     }
                                                     context.startActivity(intent)

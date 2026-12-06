@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.example.data.repository.MonicoRepository
 import com.example.ui.screens.*
 import com.example.ui.theme.MyApplicationTheme
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val context = LocalContext.current
 
-            // App permissions request on startup (Location, Notification, Camera, Files & Images)
+            // App permissions request on startup (Location, Notification, Camera)
             val startupPermissionsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { permissionsMap ->
@@ -97,13 +98,6 @@ class MainActivity : ComponentActivity() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                             neededPermissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                            neededPermissions.add(android.Manifest.permission.READ_MEDIA_IMAGES)
-                        }
-                    } else {
-                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                            neededPermissions.add(android.Manifest.permission.READ_EXTERNAL_STORAGE)
                         }
                     }
                     if (neededPermissions.isNotEmpty()) {
@@ -188,7 +182,7 @@ class MainActivity : ComponentActivity() {
                                     isDarkMode = isDarkMode,
                                     onToggleDarkMode = {
                                         isDarkMode = !isDarkMode
-                                        prefs.edit().putBoolean("is_dark_mode", isDarkMode).apply()
+                                        prefs.edit { putBoolean("is_dark_mode", isDarkMode) }
                                     },
                                     onOpenUrl = { title, url ->
                                         currentScreen = ScreenState.ContentViewer(title, url)

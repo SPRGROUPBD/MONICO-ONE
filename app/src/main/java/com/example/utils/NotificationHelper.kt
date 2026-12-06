@@ -12,6 +12,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.work.*
 import com.example.MainActivity
 import com.example.R
@@ -83,7 +84,7 @@ object NotificationHelper {
                 existing.add(notificationId)
             }
             val capped = if (existing.size > 200) existing.takeLast(200).toSet() else existing.toSet()
-            prefs.edit().putStringSet(KEY_NOTIFIED_IDS, capped).apply()
+            prefs.edit { putStringSet(KEY_NOTIFIED_IDS, capped) }
         } catch (t: Throwable) {
             t.printStackTrace()
         }

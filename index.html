@@ -1091,7 +1091,7 @@
                             <label class="form-label small fw-semibold">গ্রিড সিলেকশন *</label>
                             <select class="form-select" id="menu-group" onchange="onMenuGroupChanged()">
                                 <option value="grid1">GRID 1: Primary Menus (Daily Work - শুধুমাত্র আইকন ও লিংক)</option>
-                                <option value="grid2">GRID 2: Flat Bonus Sheet (ছবি)</option>
+                                <option value="grid2" selected>GRID 2: Flat Bonus Sheet (ছবি)</option>
                                 <option value="grid3">GRID 3: Head Office Circular (ছবি)</option>
                                 <option value="grid4">GRID 4: Salary TA Bill (ছবি)</option>
                                 <option value="grid5">GRID 5: Sales Report (PDF - শুধুমাত্র PDF আপলোড)</option>
@@ -2054,6 +2054,45 @@
             });
         }
 
+        function normalizeMenuGroup(rawGroup) {
+            const clean = String(rawGroup || '').trim().toLowerCase();
+            switch (clean) {
+                case '':
+                case 'null':
+                case 'undefined':
+                case 'grid2':
+                case 'grid-2':
+                case 'grid_2':
+                    return 'grid2';
+                case 'grid1':
+                case 'grid-1':
+                case 'grid_1':
+                    return 'grid1';
+                case 'grid3':
+                case 'grid-3':
+                case 'grid_3':
+                    return 'grid3';
+                case 'grid4':
+                case 'grid-4':
+                case 'grid_4':
+                    return 'grid4';
+                case 'grid5':
+                case 'grid-5':
+                case 'grid_5':
+                    return 'grid5';
+                case 'grid_stock':
+                case 'grid-stock':
+                case 'stock':
+                    return 'grid_stock';
+                case 'grid6':
+                case 'grid-6':
+                case 'grid_6':
+                    return 'grid6';
+                default:
+                    return String(rawGroup).trim();
+            }
+        }
+
         // ==================== API FETCH ALL ====================
         async function fetchAllData(showSuccessToast = false) {
             const icon = document.getElementById('refresh-icon');
@@ -2101,7 +2140,13 @@
                 if (mRes) {
                     Object.keys(mRes).forEach(k => {
                         const it = mRes[k];
-                        if (it) state.menus.push({ id: k, ...it });
+                        if (it && typeof it === 'object' && String(it.title || '').trim().length > 0) {
+                            state.menus.push({
+                                ...it,
+                                id: k,
+                                group: normalizeMenuGroup(it.group)
+                            });
+                        }
                     });
                     sortDescendingZtoA(state.menus);
                 }
@@ -2435,9 +2480,12 @@
             let list = state.menus;
             if (groupFilter !== 'ALL') {
                 if (groupFilter === 'grid_stock' || groupFilter === 'grid6') {
-                    list = list.filter(m => (m.group || '') === 'grid_stock' || (m.group || '') === 'grid6');
+                    list = list.filter(m => {
+                        const g = normalizeMenuGroup(m.group);
+                        return g === 'grid_stock' || g === 'grid6';
+                    });
                 } else {
-                    list = list.filter(m => (m.group || 'grid1') === groupFilter);
+                    list = list.filter(m => normalizeMenuGroup(m.group) === groupFilter);
                 }
             }
             if (search) {
@@ -2451,10 +2499,11 @@
 
             let html = '';
             list.forEach(m => {
+                const normalizedGroup = normalizeMenuGroup(m.group);
                 const isActive = (m.status || 'active') === 'active';
-                const isGrid1 = (m.group || '') === 'grid1' || (m.group || '') === 'grid-1' || (m.group || '') === 'grid_1';
-                const isGrid5Pdf = (m.group || '') === 'grid5';
-                const isStockPdf = (m.group || '') === 'grid_stock' || (m.group || '') === 'grid6';
+                const isGrid1 = normalizedGroup === 'grid1';
+                const isGrid5Pdf = normalizedGroup === 'grid5';
+                const isStockPdf = normalizedGroup === 'grid_stock' || normalizedGroup === 'grid6';
                 const isPdf = isGrid5Pdf || isStockPdf;
                 const hasUrl = m.url && m.url.trim().length > 0;
                 const imgCount = (m.images && Array.isArray(m.images)) ? m.images.length : 0;
@@ -2469,7 +2518,7 @@
 
                 html += `
                 <tr>
-                    <td><span class="badge ${groupBadge}">${escapeHtml(m.group || 'grid1')}</span></td>
+                    <td><span class="badge ${groupBadge}">${escapeHtml(normalizedGroup)}</span></td>
                     <td class="fw-bold">${escapeHtml(m.title || '')}</td>
                     <td>
                         ${isGrid1 ? `
@@ -2490,8 +2539,8 @@
                     <td>${m.isPinned ? '<i class="fa-solid fa-thumbtack text-warning"></i>' : '-'}</td>
                     <td><span class="badge badge-status ${isActive ? 'badge-active' : 'badge-inactive'}">${isActive ? 'Active' : 'Inactive'}</span></td>
                     <td class="text-end">
-                        <button class="btn-action btn-edit me-1" onclick="openEditMenuModal('${m.id}')"><i class="fa-solid fa-pen"></i></button>
-                        <button class="btn-action btn-del" onclick="deleteMenuItem('${m.id}', '${escapeHtml(m.title || '')}')"><i class="fa-solid fa-trash"></i></button>
+                        <button class="btn-action btn-edit me-1" onclick="openEditMenuModal('${escapeHtml(m.id)}')"><i class="fa-solid fa-pen"></i></button>
+                        <button class="btn-action btn-del" onclick="deleteMenuItem('${escapeHtml(m.id)}', '${escapeHtml(m.title || '')}')"><i class="fa-solid fa-trash"></i></button>
                     </td>
                 </tr>
                 `;
@@ -2753,8 +2802,7 @@
         }
 
         function onMenuGroupChanged() {
-            let group = document.getElementById('menu-group').value;
-            if (group === 'grid-1' || group === 'grid_1') group = 'grid1';
+            const group = normalizeMenuGroup(document.getElementById('menu-group').value);
             const isGrid1 = group === 'grid1';
             const isGrid5 = group === 'grid5';
             const isStock = group === 'grid_stock' || group === 'grid6';
@@ -2821,9 +2869,11 @@
 
             document.getElementById('modalMenuTitle').innerText = 'মেনু ফাইল এডিট করুন';
             document.getElementById('menu-id').value = m.id;
-            let group = m.group || 'grid1';
-            if (group === 'grid-1' || group === 'grid_1') group = 'grid1';
-            document.getElementById('menu-group').value = group;
+            const groupSelect = document.getElementById('menu-group');
+            let group = normalizeMenuGroup(m.group);
+            const hasOption = groupSelect && Array.from(groupSelect.options).some(opt => opt.value === group);
+            if (!hasOption) group = 'grid2';
+            if (groupSelect) groupSelect.value = group;
             document.getElementById('menu-title').value = m.title || '';
             document.getElementById('menu-grid1-icon').value = m.icon || 'fa-folder';
             document.getElementById('menu-grid1-url').value = m.url || '';
@@ -2855,10 +2905,14 @@
             modals.menu.show();
         }
 
+        let isSavingMenu = false;
         async function saveMenu() {
             if (!requireSuperAdmin('ফাইল সংরক্ষণ')) return;
+            if (isSavingMenu) return;
             const id = document.getElementById('menu-id').value.trim();
-            const group = document.getElementById('menu-group').value;
+            const groupSelect = document.getElementById('menu-group');
+            const rawGroup = groupSelect ? groupSelect.value : 'grid2';
+            const group = normalizeMenuGroup(rawGroup);
             const title = document.getElementById('menu-title').value.trim();
             const url = document.getElementById('menu-url').value.trim();
             const imagesRaw = document.getElementById('menu-images').value.trim();
@@ -2874,7 +2928,7 @@
                 return;
             }
 
-            const isGrid1 = group === 'grid1' || group === 'grid-1' || group === 'grid_1';
+            const isGrid1 = group === 'grid1';
             const isGrid5 = group === 'grid5';
             const isStock = group === 'grid_stock' || group === 'grid6';
             const isPdf = isGrid5 || isStock;
@@ -2920,9 +2974,12 @@
                 updatedAt: Date.now()
             };
             const targetId = id || ('-M' + Date.now());
+            const saveBtn = document.querySelector('#modalMenu button[onclick*="saveMenu"]');
 
+            isSavingMenu = true;
+            if (saveBtn) saveBtn.disabled = true;
             try {
-                const res = await fetch(`${BASE_URL}/menus/${targetId}.json`, {
+                const res = await fetch(`${BASE_URL}/menus/${encodeURIComponent(targetId)}.json`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
@@ -2937,6 +2994,9 @@
                 }
             } catch (err) {
                 showToast('ত্রুটি: ' + err.message, true);
+            } finally {
+                isSavingMenu = false;
+                if (saveBtn) saveBtn.disabled = false;
             }
         }
 

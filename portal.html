@@ -1416,6 +1416,45 @@
             }
         }
 
+        function normalizeMenuGroup(rawGroup) {
+            const clean = String(rawGroup || '').trim().toLowerCase();
+            switch (clean) {
+                case '':
+                case 'null':
+                case 'undefined':
+                case 'grid2':
+                case 'grid-2':
+                case 'grid_2':
+                    return 'grid2';
+                case 'grid1':
+                case 'grid-1':
+                case 'grid_1':
+                    return 'grid1';
+                case 'grid3':
+                case 'grid-3':
+                case 'grid_3':
+                    return 'grid3';
+                case 'grid4':
+                case 'grid-4':
+                case 'grid_4':
+                    return 'grid4';
+                case 'grid5':
+                case 'grid-5':
+                case 'grid_5':
+                    return 'grid5';
+                case 'grid_stock':
+                case 'grid-stock':
+                case 'stock':
+                    return 'grid_stock';
+                case 'grid6':
+                case 'grid-6':
+                case 'grid_6':
+                    return 'grid6';
+                default:
+                    return String(rawGroup).trim();
+            }
+        }
+
         // ==================== FETCH DATA FROM FIREBASE RTDB ====================
         async function fetchWebsiteData(showToastFeedback = false) {
             const spinIcon = document.getElementById('refresh-spin-icon');
@@ -1452,8 +1491,12 @@
                 if (mRes) {
                     Object.keys(mRes).forEach(k => {
                         const it = mRes[k];
-                        if (it && (it.status || 'active') === 'active') {
-                            portalState.menus.push({ id: k, ...it });
+                        if (it && typeof it === 'object' && String(it.title || '').trim().length > 0 && (it.status || 'active') === 'active') {
+                            portalState.menus.push({
+                                ...it,
+                                id: k,
+                                group: normalizeMenuGroup(it.group)
+                            });
                         }
                     });
                     sortDescendingZtoA(portalState.menus);
@@ -1692,7 +1735,14 @@
 
             // Filter by Grid
             if (portalState.activeGridFilter !== 'ALL') {
-                list = list.filter(m => (m.group || 'grid1') === portalState.activeGridFilter);
+                if (portalState.activeGridFilter === 'grid_stock' || portalState.activeGridFilter === 'grid6') {
+                    list = list.filter(m => {
+                        const g = normalizeMenuGroup(m.group);
+                        return g === 'grid_stock' || g === 'grid6';
+                    });
+                } else {
+                    list = list.filter(m => normalizeMenuGroup(m.group) === portalState.activeGridFilter);
+                }
             }
 
             // Filter by Month
@@ -1759,7 +1809,7 @@
                                         ${m.isPinned ? `
                                             <span class="badge-soft badge-soft-warning"><i class="fa-solid fa-thumbtack"></i> পিন</span>
                                         ` : ''}
-                                        <span class="badge-soft badge-soft-secondary">${escapeHtml(m.group || 'grid1')}</span>
+                                        <span class="badge-soft badge-soft-secondary">${escapeHtml(normalizeMenuGroup(m.group))}</span>
                                     </div>
                                 </div>
 

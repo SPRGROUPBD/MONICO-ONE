@@ -12,6 +12,8 @@ import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -55,7 +57,7 @@ object PdfUtils {
         if (cleanUrl.endsWith(".pdf")) return true
 
         if (s.startsWith("file://") || s.startsWith("/")) {
-            val path = if (s.startsWith("file://")) Uri.parse(s).path ?: s.removePrefix("file://") else s
+            val path = if (s.startsWith("file://")) s.toUri().path ?: s.removePrefix("file://") else s
             if (path != null) {
                 val f = File(path)
                 if (f.name.endsWith(".pdf", ignoreCase = true)) return true
@@ -215,7 +217,7 @@ object PdfUtils {
 
             // 3. Direct Local File or file:// URI
             if (s.startsWith("file://")) {
-                val path = Uri.parse(s).path ?: s.removePrefix("file://")
+                val path = s.toUri().path ?: s.removePrefix("file://")
                 val f = File(path)
                 if (f.exists() && f.canRead() && f.length() > 0) {
                     if (isValidPdfFile(f)) return@withContext f
@@ -228,7 +230,7 @@ object PdfUtils {
 
             // 4. Content URI
             if (s.startsWith("content://")) {
-                val uri = Uri.parse(s)
+                val uri = s.toUri()
                 val copied = context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     FileOutputStream(outputFile).use { out ->
                         val buffer = ByteArray(16 * 1024)
@@ -329,7 +331,7 @@ object PdfUtils {
                     val scaleRatio = targetWidth.toFloat() / page.width.toFloat()
                     val targetHeight = (page.height * scaleRatio).toInt().coerceIn(240, 2400)
 
-                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565)
+                    val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565)
                     val canvas = Canvas(bitmap)
                     canvas.drawColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -377,7 +379,7 @@ object PdfUtils {
             } else if (s.startsWith("http://") || s.startsWith("https://")) {
                 withContext(Dispatchers.Main) {
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(s)).apply {
+                        val intent = Intent(Intent.ACTION_VIEW, s.toUri()).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         context.startActivity(intent)

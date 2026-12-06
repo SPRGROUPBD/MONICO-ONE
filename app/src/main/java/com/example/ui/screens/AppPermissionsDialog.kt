@@ -89,21 +89,6 @@ fun AppPermissionsDialog(
         checkPermissionGranted(Manifest.permission.CAMERA)
     }
 
-    val isFilesImagesGranted = remember(refreshTrigger) {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
-                checkPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES) ||
-                    checkPermissionGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-                checkPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES)
-            }
-            else -> {
-                checkPermissionGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-        }
-    }
-
     val multiplePermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -125,14 +110,11 @@ fun AppPermissionsDialog(
         listToRequest.add(Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             listToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-            listToRequest.add(Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            listToRequest.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         safeLaunchPermissions(listToRequest.toTypedArray())
     }
 
-    val allGranted = isLocationGranted && isNotificationGranted && isCameraGranted && isFilesImagesGranted
+    val allGranted = isLocationGranted && isNotificationGranted && isCameraGranted
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -282,26 +264,6 @@ fun AppPermissionsDialog(
                         safeLaunchPermissions(
                             arrayOf(Manifest.permission.CAMERA)
                         )
-                    }
-                )
-
-                // Permission Item 4: Files and Images
-                PermissionCardRow(
-                    title = "ফাইল ও ছবি (Files & Images)",
-                    subtitle = "পিডিএফ রিপোর্ট, সার্কুলার ও গ্যালারির ছবি ব্যবহারের জন্য",
-                    icon = Icons.Default.FolderOpen,
-                    iconColor = MonicoGreen,
-                    isGranted = isFilesImagesGranted,
-                    onRequest = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            safeLaunchPermissions(
-                                arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-                            )
-                        } else {
-                            safeLaunchPermissions(
-                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                            )
-                        }
                     }
                 )
 

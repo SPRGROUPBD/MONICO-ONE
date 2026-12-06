@@ -8,6 +8,8 @@ import android.util.Base64
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +56,7 @@ object ImageUtils {
 
             scaledBitmap = if (width > safeMax) {
                 val newHeight = (height.toFloat() * (safeMax.toFloat() / width.toFloat())).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(originalBitmap, safeMax, newHeight, true)
+                originalBitmap.scale(safeMax, newHeight)
             } else {
                 originalBitmap
             }
@@ -90,7 +92,7 @@ object ImageUtils {
             val safeMax = maxWidth.coerceAtLeast(100)
             scaledBitmap = if (width > safeMax) {
                 val newHeight = (height.toFloat() * (safeMax.toFloat() / width.toFloat())).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(bitmap, safeMax, newHeight, true)
+                bitmap.scale(safeMax, newHeight)
             } else {
                 bitmap
             }
@@ -137,7 +139,7 @@ object ImageUtils {
         val s = data.trim()
         try {
             if (s.startsWith("file://")) {
-                val path = Uri.parse(s).path ?: s.removePrefix("file://")
+                val path = s.toUri().path ?: s.removePrefix("file://")
                 val f = File(path)
                 if (f.exists() && f.length() > 0) return f
             } else if (s.startsWith("/") && File(s).exists()) {

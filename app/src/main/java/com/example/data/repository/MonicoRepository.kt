@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.util.Base64
 import java.io.File
 import java.io.FileOutputStream
@@ -118,7 +119,7 @@ class MonicoRepository(private val context: Context) {
                     val cachedPicUri = saveProfilePicToFile(pic)
                     if (cachedPicUri != null) {
                         pic = cachedPicUri
-                        prefs.edit().putString("user_pic", cachedPicUri).apply()
+                        prefs.edit { putString("user_pic", cachedPicUri) }
                     }
                 }
                 _currentUser.value = User(
@@ -230,9 +231,9 @@ class MonicoRepository(private val context: Context) {
                         _menus.value = sortMenusDescending(list)
                     }
                 }
-                prefs.edit().remove("cache_menus").apply()
+                prefs.edit { remove("cache_menus") }
             } catch (_: Throwable) {
-                try { prefs.edit().remove("cache_menus").apply() } catch (_: Throwable) {}
+                try { prefs.edit { remove("cache_menus") } } catch (_: Throwable) {}
             }
         }
     }
@@ -398,7 +399,7 @@ class MonicoRepository(private val context: Context) {
                 .put("password", user.password)
                 .put("role", user.role)
                 .put("status", user.status)
-            prefs.edit().putString(key, obj.toString()).apply()
+            prefs.edit { putString(key, obj.toString()) }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -428,13 +429,13 @@ class MonicoRepository(private val context: Context) {
         val sessionUser = user.copy(profilePic = safePic)
         _currentUser.value = sessionUser
         try {
-            prefs.edit()
-                .putString("user_emp_id", sessionUser.employeeId)
-                .putString("user_full_name", sessionUser.fullName)
-                .putString("user_password", sessionUser.password)
-                .putString("user_role", sessionUser.role)
-                .putString("user_pic", safePic)
-                .apply()
+            prefs.edit {
+                putString("user_emp_id", sessionUser.employeeId)
+                    .putString("user_full_name", sessionUser.fullName)
+                    .putString("user_password", sessionUser.password)
+                    .putString("user_role", sessionUser.role)
+                    .putString("user_pic", safePic)
+            }
         } catch (_: Throwable) {}
     }
 
@@ -442,13 +443,13 @@ class MonicoRepository(private val context: Context) {
         _currentUser.value = null
         try {
             File(context.filesDir, "profile_cache/user_pic.txt").delete()
-            prefs.edit()
-                .remove("user_emp_id")
-                .remove("user_full_name")
-                .remove("user_password")
-                .remove("user_role")
-                .remove("user_pic")
-                .apply()
+            prefs.edit {
+                remove("user_emp_id")
+                    .remove("user_full_name")
+                    .remove("user_password")
+                    .remove("user_role")
+                    .remove("user_pic")
+            }
         } catch (_: Throwable) {}
     }
 
@@ -547,7 +548,7 @@ class MonicoRepository(private val context: Context) {
             val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
             val formattedTime = sdf.format(Date())
             _lastSyncTime.value = formattedTime
-            prefs.edit().putString("last_sync_time", formattedTime).apply()
+            prefs.edit { putString("last_sync_time", formattedTime) }
 
             val cur = _currentUser.value
             if (cur != null) {
@@ -565,7 +566,7 @@ class MonicoRepository(private val context: Context) {
     private fun resolveFileUriToBase64(uriStr: String): String {
         if (!uriStr.startsWith("file://")) return uriStr
         return try {
-            val path = Uri.parse(uriStr).path ?: uriStr.removePrefix("file://")
+            val path = uriStr.toUri().path ?: uriStr.removePrefix("file://")
             val f = File(path)
             if (f.exists() && f.length() > 0) {
                 val bytes = f.readBytes()
@@ -600,7 +601,7 @@ class MonicoRepository(private val context: Context) {
 
         // If already a valid file:// URI, return directly
         if (trimmed.startsWith("file://")) {
-            val path = Uri.parse(trimmed).path ?: trimmed.removePrefix("file://")
+            val path = trimmed.toUri().path ?: trimmed.removePrefix("file://")
             if (File(path).exists()) return trimmed
         }
 
@@ -664,10 +665,10 @@ class MonicoRepository(private val context: Context) {
         val cacheDir = File(context.filesDir, "menu_cache")
         if (list.isEmpty()) {
             try {
-                prefs.edit()
-                    .remove("cache_menus_meta")
-                    .remove("cache_menus")
-                    .apply()
+                prefs.edit {
+                    remove("cache_menus_meta")
+                        .remove("cache_menus")
+                }
                 if (cacheDir.exists()) {
                     cacheDir.listFiles { _, name ->
                         name.startsWith("menu_") &&
@@ -722,10 +723,10 @@ class MonicoRepository(private val context: Context) {
         }
 
         try {
-            prefs.edit()
-                .putString("cache_menus_meta", arr.toString())
-                .remove("cache_menus")
-                .apply()
+            prefs.edit {
+                putString("cache_menus_meta", arr.toString())
+                    .remove("cache_menus")
+            }
             // Remove orphaned menu cache files for deleted items
             if (cacheDir.exists()) {
                 val activePrefixes = optimizedList.map {
@@ -1009,7 +1010,7 @@ class MonicoRepository(private val context: Context) {
             val currentSet = getReadNotificationIds(empId).toMutableSet()
             currentSet.add(id)
             val capped = if (currentSet.size > 200) currentSet.toList().takeLast(200).toSet() else currentSet
-            prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", capped).apply()
+            prefs.edit { putStringSet("read_notifs_${empId.lowercase()}", capped) }
         } catch (_: Throwable) {}
 
         val list = _notifications.value.toMutableList()
@@ -1037,7 +1038,7 @@ class MonicoRepository(private val context: Context) {
         }
         try {
             val capped = if (currentSet.size > 200) currentSet.toList().takeLast(200).toSet() else currentSet
-            prefs.edit().putStringSet("read_notifs_${empId.lowercase()}", capped).apply()
+            prefs.edit { putStringSet("read_notifs_${empId.lowercase()}", capped) }
         } catch (_: Throwable) {}
         _notifications.value = list
 
